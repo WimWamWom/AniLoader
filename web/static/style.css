@@ -1415,6 +1415,16 @@ input::placeholder { color: var(--text-muted); }
 
 .setting-row input, .setting-row select { flex: 1; }
 
+.setting-row textarea {
+  flex: 1;
+  resize: vertical;
+  font-family: monospace;
+}
+
+#cfg-current-origin {
+  user-select: all;
+}
+
 .setting-row .toggle-switch { 
   flex: none; 
   min-width: auto;

@@ -15,6 +15,7 @@ from .. import database as db
 from .. import automation, domains, downloader, scraper
 from ..config import (
     VALID_LANGUAGES,
+    _deep_merge,
     get_data_folder,
     get_download_path,
     get_film_naming_mode,
@@ -148,23 +149,6 @@ async def start_download(request: Request):
         body = {}
     mode = body.get("mode", "default")
 
-    if mode not in _VALID_DOWNLOAD_MODES:
-        return JSONResponse(
-            status_code=400,
-            content={"status": "error", "message": f"Ungültiger Modus. Erlaubt: {sorted(_VALID_DOWNLOAD_MODES)}"},
-        )
-
-    if downloader.start_download(mode):
-        return {"status": "ok", "mode": mode}
-    return JSONResponse(
-        status_code=409,
-        content={"status": "error", "message": "Download läuft bereits"},
-    )
-
-
-@router.get("/start_download")
-async def start_download_get(mode: str = Query("default")):
-    """Startet den Download (GET-Variante für einfache Aufrufe)."""
     if mode not in _VALID_DOWNLOAD_MODES:
         return JSONResponse(
             status_code=400,
@@ -468,6 +452,13 @@ async def update_config(request: Request):
         body = await request.json()
     except Exception:
         return JSONResponse(status_code=400, content={"status": "error"})
+
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "error"})
+
+    # Teil-Configs (z. B. ohne `domains`) auf die bestehende Config legen,
+    # damit fehlende Bereiche erhalten bleiben statt die Validierung zu sprengen.
+    body = _deep_merge(load_config(), body)
 
     errors = validate_config(body)
     if errors:

@@ -1,7 +1,7 @@
 services:
   aniloader:
     build: .
-    image: AniLoader
+    image: aniloader:local
     container_name: aniloader
     hostname: aniloader
     ports:

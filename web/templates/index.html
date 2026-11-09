@@ -765,6 +765,34 @@
       </div>
       <span class="setting-hint">Downloads werden pausiert, wenn weniger als dieser Speicherplatz frei ist.</span>
     </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>🔒 Zugriff &amp; Reverse Proxy</h3>
+        <p class="card-desc">Welche Browser-Adressen Änderungen an AniLoader vornehmen dürfen</p>
+      </div>
+      <span class="setting-hint">
+        Schreibende Aktionen (Download starten, Serien hinzufügen, Einstellungen speichern …) werden nur angenommen,
+        wenn sie von dieser Oberfläche selbst kommen. Fremde Webseiten werden blockiert. Skripte (curl) und
+        Tampermonkey sind nicht betroffen.
+      </span>
+      <span class="setting-hint">
+        <strong>Hinter einem Reverse Proxy</strong> (Nginx Proxy Manager, Traefik, Caddy, SWAG …) musst du in der Regel
+        <strong>nichts</strong> eintragen – aktuelle Browser melden selbst, dass die Anfrage von derselben Seite kommt.
+        Nur wenn Speichern mit „fremder Origin blockiert“ fehlschlägt (sehr alter Browser) oder eine andere Seite
+        (z.B. ein Dashboard) Aktionen auslösen soll, die Adresse hier eintragen.
+      </span>
+      <div class="setting-row">
+        <label for="cfg-allowed-origins">Erlaubte Adressen</label>
+        <textarea id="cfg-allowed-origins" rows="3" spellcheck="false"
+                  placeholder="https://aniloader.example.com"></textarea>
+      </div>
+      <span class="setting-hint">
+        Eine Adresse pro Zeile, mit <code>http://</code> oder <code>https://</code>, ohne Pfad.
+        Diese Seite läuft gerade unter <code id="cfg-current-origin"></code>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="addCurrentOrigin()">➕ Übernehmen</button>
+      </span>
+    </div>
   </div>
 
   <!-- Speichern -->

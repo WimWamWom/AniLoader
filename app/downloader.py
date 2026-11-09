@@ -1,11 +1,12 @@
 """
 AniLoader – Download-Orchestrierung.
 
-Verwaltet den Download-Prozess mit 4 Modi:
-  - default:  Standardsprache, Fallback auf verfügbare Sprachen
-  - german:   Prüft/lädt gezielt deutsche Episoden
-  - new:      Prüft alle Serien auf neue Episoden
-  - check:    Integritätsprüfung + fehlende Episoden nachladen
+Verwaltet den Download-Prozess mit 5 Modi:
+  - default:     Standardsprache, Fallback auf verfügbare Sprachen
+  - german:      Prüft/lädt gezielt deutsche Episoden
+  - new:         Prüft alle Serien auf neue Episoden
+  - german_new:  german + new in einem Lauf
+  - check:       Integritätsprüfung + fehlende Episoden nachladen
 
 Download erfolgt per aniworld CLI (subprocess).
 """

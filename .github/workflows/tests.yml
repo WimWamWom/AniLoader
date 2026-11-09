@@ -1,0 +1,33 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    # Nur die leichten Abhängigkeiten der getesteten Module – die aniworld-Library
+    # und patchright/Chromium werden für diese Unit-Tests nicht gebraucht.
+    - name: Install test dependencies
+      run: pip install -r requirements-dev.txt
+
+    - name: Run pytest
+      run: python -m pytest -q

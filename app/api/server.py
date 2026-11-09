@@ -6,8 +6,8 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -15,6 +15,7 @@ from ..automation import start_scheduler, stop_scheduler
 from ..config import get_data_folder, load_config
 from ..database import init_db, import_aniloader_txt, refresh_titles
 from ..file_manager import ensure_aniloader_txt
+from .security import SAFE_METHODS, is_origin_allowed
 from ..logger import (
     cleanup_old_logs, get_level_name, init_logger, log,
     start_cleanup_scheduler, stop_cleanup_scheduler,
@@ -108,19 +109,33 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="AniLoader",
         description="Anime & Serien Download Management",
-        version="2.0.0",
+        version="1.0.1",
         lifespan=lifespan,
     )
 
-    # CORS für Tampermonkey
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["*"],
-    )
+    # Kein CORS: Web-UI läuft auf derselben Origin, Tampermonkey nutzt
+    # GM_xmlhttpRequest und die Skripte curl – keiner davon braucht CORS.
+    # Ohne CORS dürfen fremde Webseiten die Antworten der API nicht lesen.
+
+    @app.middleware("http")
+    async def block_cross_site_writes(request: Request, call_next):
+        """Lehnt schreibende Requests ab, die aus einem fremden Browser-Tab kommen."""
+        if request.method not in SAFE_METHODS:
+            allowed = load_config().get("server", {}).get("allowed_origins") or []
+            hosts = (request.headers.get("host"), request.headers.get("x-forwarded-host"))
+            origin = request.headers.get("origin")
+            fetch_site = request.headers.get("sec-fetch-site")
+            if not is_origin_allowed(origin, hosts, allowed, fetch_site):
+                log(f"[SECURITY] {request.method} {request.url.path} von fremder Origin blockiert: {origin}")
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "status": "error",
+                        "message": "Request von fremder Origin blockiert "
+                                   "(ggf. unter server.allowed_origins eintragen)",
+                    },
+                )
+        return await call_next(request)
 
     # Static Files
     if STATIC_DIR.exists():

@@ -1269,6 +1269,10 @@ async function loadSettings() {
 function renderSettings(cfg) {
   // Server
   $('#cfg-port').value = cfg.server?.port || 5050;
+  const originsField = $('#cfg-allowed-origins');
+  if (originsField) originsField.value = (cfg.server?.allowed_origins || []).join('\n');
+  const currentOrigin = $('#cfg-current-origin');
+  if (currentOrigin) currentOrigin.textContent = window.location.origin;
 
   // Storage
   $('#cfg-storage-mode').value = cfg.storage?.mode || 'standard';
@@ -1459,10 +1463,48 @@ function _validateStoragePaths(cfg) {
   return errors;
 }
 
+// ──────────────── Erlaubte Origins (Reverse Proxy) ────────────────
+
+function _normalizeOrigin(value) {
+  // "https://Host.example.com/pfad" → "https://host.example.com"
+  try {
+    const u = new URL(value.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.origin;
+  } catch (e) {
+    return null;
+  }
+}
+
+function _readAllowedOrigins() {
+  const raw = ($('#cfg-allowed-origins')?.value || '').split(/[\n,]+/);
+  const result = [];
+  for (const line of raw) {
+    if (!line.trim()) continue;
+    const origin = _normalizeOrigin(line) || line.trim();  // Ungültiges bleibt stehen → Validierung meldet es
+    if (!result.includes(origin)) result.push(origin);
+  }
+  return result;
+}
+
+function addCurrentOrigin() {
+  const field = $('#cfg-allowed-origins');
+  if (!field) return;
+  const origins = _readAllowedOrigins();
+  if (!origins.includes(window.location.origin)) origins.push(window.location.origin);
+  field.value = origins.join('\n');
+}
+
 function buildConfigFromForm() {
   return {
+    // Alle Bereiche, die das Formular nicht selbst bearbeitet (z. B. domains),
+    // unverändert aus der geladenen Config übernehmen – sonst fehlen sie im
+    // POST und die Server-Validierung schlägt fehl.
+    ...currentConfig,
     server: {
+      ...(currentConfig.server || {}),
       port: parseInt($('#cfg-port').value) || 5050,
+      allowed_origins: _readAllowedOrigins(),
     },
     languages: currentConfig.languages || [],
     storage: {
@@ -1493,6 +1535,11 @@ async function saveSettings() {
 
   // Client-seitige Pfad-Validierung (nur letztes Pfadsegment)
   const clientErrors = _validateStoragePaths(cfg);
+  for (const origin of cfg.server.allowed_origins) {
+    if (!_normalizeOrigin(origin)) {
+      clientErrors.push(`Ungültige Adresse: ${origin} (muss mit http:// oder https:// beginnen)`);
+    }
+  }
   if (clientErrors.length) {
     showMsg('#settings-msg', `Fehler: ${clientErrors.join(' | ')}`, 'danger');
     return;
@@ -1507,7 +1554,7 @@ async function saveSettings() {
       showMsg('#settings-msg', 'Einstellungen gespeichert', 'success');
       currentConfig = cfg;
     } else {
-      showMsg('#settings-msg', `Fehler: ${(res.errors||[]).join(', ')}`, 'danger');
+      showMsg('#settings-msg', `Fehler: ${(res.errors||[]).join(', ') || res.message || 'unbekannt'}`, 'danger');
     }
   } catch (e) {
     showMsg('#settings-msg', 'Speichern fehlgeschlagen', 'danger');

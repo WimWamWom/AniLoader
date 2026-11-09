@@ -26,6 +26,9 @@ DEFAULT_DOWNLOAD_DIR = BASE_DIR / "Downloads"
 DEFAULT_CONFIG: Dict[str, Any] = {
     "server": {
         "port": 5050,
+        # Zusätzlich erlaubte Browser-Origins für schreibende API-Requests,
+        # z.B. ["https://aniloader.example.com"] hinter einem Reverse-Proxy.
+        "allowed_origins": [],
     },
     "languages": [
         "German Dub",
@@ -270,6 +273,12 @@ def validate_config(cfg: dict) -> List[str]:
     port = cfg.get("server", {}).get("port", 5050)
     if not isinstance(port, int) or not (1 <= port <= 65535):
         errors.append(f"server.port muss zwischen 1 und 65535 liegen, ist: {port}")
+
+    allowed_origins = cfg.get("server", {}).get("allowed_origins", [])
+    if not _validate_string_list(allowed_origins):
+        errors.append("server.allowed_origins muss eine Liste von Strings sein")
+    elif any(not o.startswith(("http://", "https://")) for o in allowed_origins):
+        errors.append("server.allowed_origins: Einträge müssen mit http:// oder https:// beginnen")
 
     # Languages
     langs = cfg.get("languages", [])

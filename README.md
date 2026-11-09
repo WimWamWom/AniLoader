@@ -202,6 +202,10 @@
   **Base URL:** `http://localhost:5050`  
   **Swagger Docs:** `/docs`
 
+  > **🔒 Schutz vor fremden Webseiten:** Schreibende Requests (POST/PUT/DELETE) aus einem Browser werden nur von der eigenen Oberfläche angenommen. curl, Skripte und Tampermonkey sind nicht betroffen.
+  >
+  > **Reverse Proxy:** In der Regel ist nichts zu tun – aktuelle Browser melden per `Sec-Fetch-Site` selbst, dass die Anfrage von derselben Seite kommt. Nur wenn Aktionen mit „fremder Origin blockiert“ (HTTP 403) fehlschlagen, die öffentliche Adresse (z.B. `https://aniloader.example.com`) unter *Einstellungen → System → Zugriff & Reverse Proxy* bzw. `server.allowed_origins` eintragen. Alternativ im Proxy den Host-Header durchreichen (Nginx: `proxy_set_header Host $host;`).
+
   ```bash
   # Status abrufen
   GET /status
@@ -299,6 +303,7 @@
   ```yaml
   server:
     port: 5050
+    allowed_origins: []         # Zusätzliche Browser-Origins für schreibende API-Requests (z.B. Reverse-Proxy-Domain)
 
   languages:                    # Priorität: Erste verfügbare wird verwendet
     - German Dub               # 1. Priorität

@@ -282,6 +282,7 @@ const SERVER_PORT = 5050;
 ```yaml
 server:
   port: 5050
+  allowed_origins: []           # Zusätzliche Browser-Origins für schreibende API-Requests (z.B. Reverse-Proxy-Domain)
 
 domains:                      # Domains der Plattformen (Umzüge/Mirrors)
   serienstream:
@@ -544,7 +545,7 @@ A: Download-Modi sind CPU-intensiv (Video-Processing). Normal während aktiver D
 A: `wimwamwom/aniloader:latest` unterstützt automatisch amd64 + arm64
 
 **Q: Reverse Proxy (nginx/Traefik)**  
-A: Container-Port 5050, externe URL im Tampermonkey-Skript anpassen
+A: Container-Port 5050, externe URL im Tampermonkey-Skript anpassen. Sonst ist meist nichts zu tun: aktuelle Browser melden selbst, dass Aktionen von der AniLoader-Oberfläche kommen. Nur wenn Speichern/Starten mit „fremder Origin blockiert“ (HTTP 403) fehlschlägt, die öffentliche Adresse unter *Einstellungen → System → Zugriff & Reverse Proxy* eintragen (`server.allowed_origins`) oder im Proxy den Host-Header durchreichen (Nginx: `proxy_set_header Host $host;`).
 
 ## ⚠️ Disclaimer
 I provide this tool for educational and informational purposes only.
