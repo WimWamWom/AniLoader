@@ -439,9 +439,18 @@ def get_missing_german_episodes(data_folder: str, anime_id: int) -> List[str]:
         row = c.fetchone()
         if row and row["fehlende_deutsch_folgen"]:
             try:
-                return json.loads(row["fehlende_deutsch_folgen"])
+                raw = json.loads(row["fehlende_deutsch_folgen"])
             except (json.JSONDecodeError, TypeError):
                 return []
+            # Alt-URLs (z.B. AniWorld /anime/stream/…/filme/film-N vor dem
+            # Redesign Dez. 2026) auf die aktuelle Form bringen, Duplikate entfernen.
+            dom = _get_domains()
+            result: List[str] = []
+            for u in raw if isinstance(raw, list) else []:
+                nu = dom.normalize_episode_url(u)
+                if nu and nu not in result:
+                    result.append(nu)
+            return result
         return []
     finally:
         conn.close()

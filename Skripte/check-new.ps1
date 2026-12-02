@@ -66,14 +66,17 @@ function Convert-SlugToSeriesName {
 function Convert-UrlToEpisodeLabel {
     param([string]$Url)
 
-    if ($Url -match '/(?:anime|serie)/stream/([^/]+)/staffel-([0-9]+)/episode-([0-9]+)') {
+    # Alte (/anime/stream/, /serie/stream/) und neue URL-Form; Filme: /staffel-0/episode-N == /filme/film-N
+    $Url = ($Url -replace '/(anime|serie)/stream/', '/$1/') -replace '/staffel-0/episode-([0-9]+)', '/filme/film-$1'
+
+    if ($Url -match '/(?:anime|serie)/([^/]+)/staffel-([0-9]+)/episode-([0-9]+)') {
         $seriesName = Convert-SlugToSeriesName -Slug $Matches[1]
         $season = '{0:D2}' -f [int]$Matches[2]
         $episode = '{0:D2}' -f [int]$Matches[3]
         return "$seriesName S${season}E${episode}"
     }
 
-    if ($Url -match '/(?:anime|serie)/stream/([^/]+)/filme/film-([0-9]+)') {
+    if ($Url -match '/(?:anime|serie)/([^/]+)/filme/film-([0-9]+)') {
         $seriesName = Convert-SlugToSeriesName -Slug $Matches[1]
         return "$seriesName Film $([int]$Matches[2])"
     }

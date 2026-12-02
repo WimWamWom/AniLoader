@@ -41,6 +41,11 @@ Regeln:
   * ``aniworld/cf_bypass.py`` → ``_CF_BYPASS_DOMAINS``: nur ``s.to`` und
     ``serienstream.to`` bekommen den Cloudflare-Bypass.
 
+  AniWorld-Pfad (Redesign Dez. 2026): kanonisch ``/anime/<slug>``, die alte Form
+  ``/anime/stream/<slug>`` wird weiter als Eingabe akzeptiert (die Seite leitet
+  sie per 301 um). Lehnt eine ältere Library die neue Form ab, fällt
+  app/scraper.py automatisch auf die alte zurück (``legacy_aniworld_url``).
+
   Kurz: ``aliases`` erfüllen ihren Zweck (Eingabe-Normalisierung alter Links),
   ``canonical`` muss aber ein Host bleiben, den die Library bereits kennt.
 """
@@ -70,9 +75,14 @@ DEFAULT_DOMAINS: Dict[str, Dict] = {
 }
 
 # Pfadform je Plattform: (kanonischer Pfad, akzeptierte Pfad-Varianten als Regex)
+#
+# AniWorld (Redesign Dez. 2026): kanonisch ist jetzt /anime/<slug>. Die alte Form
+# /anime/stream/<slug> leitet die Seite per 301 dorthin um und wird weiterhin als
+# Eingabe akzeptiert (alte DB-Einträge, Links, Tampermonkey-Altstände).
+# Der Lookahead verhindert, dass "/anime/stream" ohne Slug "stream" als Slug liefert.
 _PLATFORM_PATHS: Dict[str, tuple] = {
-    ANIWORLD: ("anime/stream", r"anime/stream"),
-    SERIENSTREAM: ("serie", r"serie(?:/stream)?"),
+    ANIWORLD: ("anime", r"anime/(?:stream/)?(?!stream(?:[/?#]|$))"),
+    SERIENSTREAM: ("serie", r"serie(?:/stream)?/"),
 }
 
 _cache: Optional[Dict[str, Dict]] = None
@@ -119,7 +129,7 @@ def _build(cfg_domains: Optional[Dict]) -> Dict[str, Dict]:
             "canonical_path": canonical_path,
             # https://<host>/<pfad>/<slug>  – Slug ist Gruppe 1
             "series_re": re.compile(
-                rf"^https?://(?:www\.)?(?:{host_re})/{path_re}/([^/?#]+)",
+                rf"^https?://(?:www\.)?(?:{host_re})/{path_re}([^/?#]+)",
                 re.IGNORECASE,
             ),
             # Host-Erkennung mit Grenzen, damit kein Teilstring-Treffer entsteht
@@ -256,3 +266,51 @@ def get_base_url(url: str) -> str:
             return canonical_series_url(platform, m.group(1))
 
     return value
+
+
+# ──────────────────────── Episoden-URLs ────────────────────────
+
+_AW_FILM_RE = re.compile(r"/filme/film-(\d+)(?=[/?#]|$)", re.IGNORECASE)
+_AW_FILME_RE = re.compile(r"/filme/?(?=[?#]|$)", re.IGNORECASE)
+
+
+def normalize_episode_url(url: str) -> str:
+    """
+    Bringt eine Staffel-/Episoden-/Film-URL auf die aktuelle kanonische Form.
+
+    AniWorld (Redesign Dez. 2026):
+      * ``/anime/stream/<slug>/…``  → ``/anime/<slug>/…``
+      * ``/filme/film-N``           → ``/staffel-0/episode-N`` (alte Film-URLs liefern 404)
+      * ``/filme``                  → ``/staffel-0``
+    serienstream: Alias-Domain und ``/serie/stream/`` werden kanonisch.
+
+    Unbekannte URLs bleiben unverändert. Rein, kein HTTP.
+    """
+    value = str(url or "").strip()
+    for platform, entry in get_domains().items():
+        m = entry["series_re"].match(value)
+        if not m:
+            continue
+        rest = value[m.end():]
+        if platform == ANIWORLD:
+            rest = _AW_FILM_RE.sub(lambda f: f"/staffel-0/episode-{f.group(1)}", rest)
+            rest = _AW_FILME_RE.sub("/staffel-0", rest)
+        return canonical_series_url(platform, m.group(1)) + rest
+    return value
+
+
+def legacy_aniworld_url(url: str) -> str:
+    """
+    Alte AniWorld-Pfadform (``/anime/stream/<slug>/…``) einer URL.
+
+    Nur als Rückfall für eine aniworld-Library, die noch ausschließlich die
+    alte Form akzeptiert. Andere URLs bleiben unverändert.
+    """
+    value = normalize_episode_url(url)
+    if not is_aniworld(value):
+        return value
+    entry = get_domains()[ANIWORLD]
+    m = entry["series_re"].match(value)
+    if not m:
+        return value
+    return f"https://{entry['canonical']}/anime/stream/{m.group(1)}{value[m.end():]}"

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniLoader Export-Button
 // @namespace    AniLoader
-// @version      2.4
+// @version      2.5
 // @icon         https://raw.githubusercontent.com/WimWamWom/AniLoader/main/web/static/AniLoader.png
 // @description  Fügt einen Download-Button auf aniworld.to / serienstream.to ein, der Serien an den AniLoader-Server sendet.
 // @author       WimWamWom
@@ -228,8 +228,9 @@
         const href = location.href;
         let m;
         if (href.includes('aniworld.to')) {
-            m = href.match(/https:\/\/aniworld\.to\/anime\/stream\/([^\/]+)/);
-            return m ? `https://aniworld.to/anime/stream/${m[1]}` : null;
+            // Neu: /anime/<slug>/…  –  alt: /anime/stream/<slug>/…
+            m = href.match(/https:\/\/aniworld\.to\/anime\/(?:stream\/)?(?!stream(?:[\/?#]|$))([^\/?#]+)/);
+            return m ? `https://aniworld.to/anime/${m[1]}` : null;
         }
         if (href.includes('s.to')) {
             m = href.match(/https:\/\/s\.to\/serie\/(?:stream\/)?([^\/?#]+)/);
@@ -256,12 +257,13 @@
             .replace(/^https?:\/\/s\.to\/serie\/(?:stream\/)?/i, 'https://serienstream.to/serie/')
             .replace(/^https?:\/\/serienstream\.cx\/serie\/(?:stream\/)?/i, 'https://serienstream.to/serie/')
             .replace(/^http:\/\/186\.2\.175\.5\/serie\/(?:stream\/)?/i, 'https://serienstream.to/serie/')
-            .replace(/^https?:\/\/serienstream\.to\/serie\/stream\//i, 'https://serienstream.to/serie/');
+            .replace(/^https?:\/\/serienstream\.to\/serie\/stream\//i, 'https://serienstream.to/serie/')
+            .replace(/^https?:\/\/aniworld\.to\/anime\/stream\//i, 'https://aniworld.to/anime/');
     }
 
     function seriesKey(value) {
         const url = normalizeSeriesUrl(value || '');
-        let m = url.match(/^https:\/\/aniworld\.to\/anime\/stream\/([^\/?#]+)/i);
+        let m = url.match(/^https:\/\/aniworld\.to\/anime\/(?:stream\/)?([^\/?#]+)/i);
         if (m) return `aniworld:${m[1].toLowerCase()}`;
         m = url.match(/^https:\/\/serienstream\.to\/serie\/([^\/?#]+)/i);
         if (m) return `serienstream.to:${m[1].toLowerCase()}`;
@@ -279,13 +281,13 @@
 
     let anchor = null;
 
-    // Für s.to / serienstream.to / 186.2.175.5 neue HTML-Struktur
-    if (rawUrl.includes('s.to') || rawUrl.includes('serienstream.to') || rawUrl.includes('serienstream.cx') || rawUrl.includes('186.2.175.5')) {
-        anchor = document.querySelector('nav.mb-3#episode-nav') ||
-                document.querySelector('.d-md-none.mb-2');
-    }
+    // serienstream und (seit dem Redesign Dez. 2026) auch aniworld.to nutzen
+    // dieselbe Struktur: nav#episode-nav unter nav#season-nav.
+    anchor = document.querySelector('nav#episode-nav') ||
+            document.querySelector('nav#season-nav') ||
+            document.querySelector('.d-md-none.mb-2');
 
-    // Fallback für aniworld.to oder wenn s.to Selektoren nicht gefunden werden
+    // Fallback für die alte aniworld.to-Struktur
     if (!anchor) {
         anchor = document.querySelector('#stream') || document.querySelector('.episodes-list');
     }

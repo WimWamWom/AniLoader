@@ -149,6 +149,10 @@ def _normalize_aniworld_cli_url(url: str) -> str:
     """Passt URLs an das Format an, das die installierte aniworld-CLI akzeptiert."""
     if scraper.is_sto(url):
         return url.replace("/serie/stream/", "/serie/", 1)
+    if scraper.is_aniworld(url):
+        # Alte /anime/stream/- und /filme/film-N-URLs → aktuelle Form
+        # (/filme/film-N liefert seit dem Redesign 404).
+        return scraper.normalize_episode_url(url)
     return url
 
 

@@ -13,6 +13,7 @@ from app import domains
     [
         ("https://aniworld.to/anime/stream/one-piece", "aniworld"),
         ("https://www.aniworld.to/anime/stream/one-piece", "aniworld"),
+        ("https://aniworld.to/anime/one-piece/staffel-1", "aniworld"),
         ("https://serienstream.to/serie/the-rookie", "serienstream"),
         ("https://s.to/serie/the-rookie", "serienstream"),
         ("https://serienstream.cx/serie/the-rookie", "serienstream"),
@@ -51,9 +52,12 @@ def test_detect_platform_rejects_lookalikes(url):
         ("https://s.to/serie/stream/the-rookie", "https://serienstream.to/serie/the-rookie"),
         ("https://serienstream.cx/serie/the-rookie/staffel-2", "https://serienstream.to/serie/the-rookie"),
         ("http://186.2.175.5/serie/the-rookie", "https://serienstream.to/serie/the-rookie"),
+        # AniWorld-Redesign (Dez. 2026): kanonisch /anime/<slug>, alte Form bleibt Eingabe
         ("http://aniworld.to/anime/stream/one-piece/staffel-1/episode-3",
-         "https://aniworld.to/anime/stream/one-piece"),
-        ("  https://aniworld.to/anime/stream/one-piece  ", "https://aniworld.to/anime/stream/one-piece"),
+         "https://aniworld.to/anime/one-piece"),
+        ("  https://aniworld.to/anime/stream/one-piece  ", "https://aniworld.to/anime/one-piece"),
+        ("https://aniworld.to/anime/one-piece", "https://aniworld.to/anime/one-piece"),
+        ("https://aniworld.to/anime/one-piece/staffel-0/episode-2", "https://aniworld.to/anime/one-piece"),
     ],
 )
 def test_normalize_series_url(url, expected):
@@ -74,6 +78,8 @@ def test_series_key_is_domain_independent():
     }
     assert keys == {"serienstream:the-rookie"}
     assert domains.get_series_key("https://aniworld.to/anime/stream/one-piece") == "aniworld:one-piece"
+    # Alte und neue AniWorld-Form ergeben denselben Key (Duplikaterkennung bleibt intakt)
+    assert domains.get_series_key("https://aniworld.to/anime/One-Piece/staffel-1") == "aniworld:one-piece"
     assert domains.get_series_key("https://example.com/serie/x") is None
 
 
@@ -99,3 +105,58 @@ def test_config_alias_is_accepted_and_normalized(monkeypatch):
 def test_duplicate_hosts_are_removed():
     registry = domains._build({"aniworld": {"aliases": ["aniworld.to", "ANIWORLD.TO", "mirror.example"]}})
     assert registry["aniworld"]["hosts"] == ["aniworld.to", "mirror.example"]
+
+
+# ──────────────── AniWorld-Redesign (Dez. 2026) ────────────────
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://aniworld.to/animes",
+        "https://aniworld.to/anime/stream",
+        "https://aniworld.to/anime/stream/",
+        "https://aniworld.to/beliebte-animes",
+    ],
+)
+def test_aniworld_non_series_pages_have_no_key(url):
+    assert domains.get_series_key(url) is None
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://aniworld.to/anime/stream/one-piece/staffel-2/episode-7",
+         "https://aniworld.to/anime/one-piece/staffel-2/episode-7"),
+        ("https://aniworld.to/anime/one-piece/staffel-2/episode-7",
+         "https://aniworld.to/anime/one-piece/staffel-2/episode-7"),
+        # Alte Film-URLs liefern seit dem Redesign 404 → staffel-0
+        ("https://aniworld.to/anime/stream/one-piece/filme/film-3",
+         "https://aniworld.to/anime/one-piece/staffel-0/episode-3"),
+        ("https://aniworld.to/anime/stream/one-piece/filme",
+         "https://aniworld.to/anime/one-piece/staffel-0"),
+        ("https://aniworld.to/anime/stream/one-piece/filme/",
+         "https://aniworld.to/anime/one-piece/staffel-0"),
+        ("https://s.to/serie/stream/the-rookie/staffel-1/episode-2",
+         "https://serienstream.to/serie/the-rookie/staffel-1/episode-2"),
+        ("https://example.com/anime/stream/x/filme/film-1",
+         "https://example.com/anime/stream/x/filme/film-1"),
+    ],
+)
+def test_normalize_episode_url(url, expected):
+    assert domains.normalize_episode_url(url) == expected
+
+
+def test_normalize_episode_url_is_idempotent():
+    url = "https://aniworld.to/anime/stream/one-piece/filme/film-3"
+    once = domains.normalize_episode_url(url)
+    assert domains.normalize_episode_url(once) == once
+
+
+def test_legacy_aniworld_url():
+    assert (domains.legacy_aniworld_url("https://aniworld.to/anime/one-piece/staffel-1/episode-1")
+            == "https://aniworld.to/anime/stream/one-piece/staffel-1/episode-1")
+    assert (domains.legacy_aniworld_url("https://aniworld.to/anime/stream/one-piece")
+            == "https://aniworld.to/anime/stream/one-piece")
+    assert (domains.legacy_aniworld_url("https://serienstream.to/serie/x")
+            == "https://serienstream.to/serie/x")

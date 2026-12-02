@@ -394,9 +394,10 @@ while IFS= read -r line; do
         current_url="${BASH_REMATCH[1]}"
         current_is_german=true
     elif [[ "$line" =~ \[VERIFY\].*wurde.*erfolgreich.*erstellt ]] && [ ! -z "$current_url" ] && [ "$current_is_german" = true ]; then
-        url="$current_url"
+        # Alte (/anime/stream/, /serie/stream/) und neue URL-Form; Filme: /staffel-0/episode-N == /filme/film-N
+        url=$(echo "$current_url" | sed -E 's#/(anime|serie)/stream/#/\1/#; s#/staffel-0/episode-([0-9]+)#/filme/film-\1#')
         
-        if [[ "$url" =~ /anime/stream/([^/]+)/staffel-([0-9]+)/episode-([0-9]+) ]] || [[ "$url" =~ /serie/stream/([^/]+)/staffel-([0-9]+)/episode-([0-9]+) ]]; then
+        if [[ "$url" =~ /anime/([^/]+)/staffel-([0-9]+)/episode-([0-9]+) ]] || [[ "$url" =~ /serie/([^/]+)/staffel-([0-9]+)/episode-([0-9]+) ]]; then
             series_slug="${BASH_REMATCH[1]}"
             season="${BASH_REMATCH[2]}"
             episode="${BASH_REMATCH[3]}"
@@ -406,7 +407,7 @@ while IFS= read -r line; do
             episode_padded=$(printf "%02d" $episode)
             
             PARSED_EPISODES+=("$series_name S${season_padded}E${episode_padded}")
-        elif [[ "$url" =~ /anime/stream/([^/]+)/filme/film-([0-9]+) ]] || [[ "$url" =~ /serie/stream/([^/]+)/filme/film-([0-9]+) ]]; then
+        elif [[ "$url" =~ /anime/([^/]+)/filme/film-([0-9]+) ]] || [[ "$url" =~ /serie/([^/]+)/filme/film-([0-9]+) ]]; then
             series_slug="${BASH_REMATCH[1]}"
             film_nr="${BASH_REMATCH[2]}"
             

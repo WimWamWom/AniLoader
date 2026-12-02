@@ -55,6 +55,8 @@ from .domains import (  # noqa: F401 – bewusst re-exportiert für bestehende A
     is_aniworld,
     is_known,
     is_serienstream,
+    legacy_aniworld_url,
+    normalize_episode_url,
     normalize_series_url,
 )
 
@@ -82,19 +84,16 @@ def build_season_url(base_url: str, season: int) -> str:
 
 
 def build_film_url(base_url: str) -> str:
-    """Baut die URL für die Filme-Seite."""
-    if is_sto(base_url):
-        return f"{base_url}/staffel-0"
-    return f"{base_url}/filme"
+    """Baut die URL für die Filme-Seite.
+
+    Seit dem AniWorld-Redesign (Dez. 2026) liegen Filme auf beiden Plattformen
+    unter /staffel-0 (früher AniWorld: /filme).
+    """
+    return f"{base_url}/staffel-0"
 
 
 def build_episode_url(base_url: str, season: int, episode: int) -> str:
-    """Baut die URL für eine einzelne Episode."""
-    if season == 0:
-        if is_sto(base_url):
-            return f"{base_url}/staffel-0/episode-{episode}"
-        else:  # aniworld
-            return f"{base_url}/filme/film-{episode}"
+    """Baut die URL für eine einzelne Episode (Filme: /staffel-0/episode-N)."""
     return f"{base_url}/staffel-{season}/episode-{episode}"
 
 
@@ -112,11 +111,31 @@ def _sto_episode_url(url: str) -> str:
     return str(url or "").replace("/serie/stream/", "/serie/", 1)
 
 
+def _aw_model(cls, url: str, **kwargs):
+    """
+    Baut ein AniWorld-Modell mit der aktuellen URL-Form (/anime/<slug>/…).
+
+    Lehnt die installierte aniworld-Library diese Form ab (ältere Versionen
+    validieren nur /anime/stream/…), wird die alte Form verwendet – die Seite
+    leitet sie per 301 auf die neue um. So funktioniert AniLoader mit alter UND
+    neuer Library-Version.
+    """
+    current = normalize_episode_url(url)
+    try:
+        return cls(current, **kwargs)
+    except ValueError:
+        legacy = legacy_aniworld_url(current)
+        if legacy == current:
+            raise
+        debug(f"[SCRAPER] Library akzeptiert {current} nicht – nutze alte Form {legacy}")
+        return cls(legacy, **kwargs)
+
+
 def _series_obj(url: str):
     """Baut das passende Serien-Modell (ohne Fetch – Properties laden lazy)."""
     normalized = normalize_series_url(url)
     if is_aniworld(normalized):
-        return AniworldSeries(get_base_url(normalized))
+        return _aw_model(AniworldSeries, get_base_url(normalized))
     if is_sto(normalized):
         return SerienstreamSeries(_sto_series_url(normalized))
     return None
@@ -125,7 +144,14 @@ def _series_obj(url: str):
 def _episode_obj(episode_url: str):
     """Baut das passende Episoden-Modell."""
     if is_aniworld(episode_url):
-        return AniworldEpisode(url=episode_url)
+        current = normalize_episode_url(episode_url)
+        try:
+            return AniworldEpisode(url=current)
+        except ValueError:
+            legacy = legacy_aniworld_url(current)
+            if legacy == current:
+                raise
+            return AniworldEpisode(url=legacy)
     if is_sto(episode_url):
         return SerienstreamEpisode(_sto_episode_url(episode_url))
     # Fallback: normalisieren und erneut prüfen (z.B. s.to-Domain ohne 'serienstream')
@@ -270,7 +296,7 @@ def get_episodes_for_season(base_url: str, season: int) -> List[Dict]:
 
     try:
         if is_aniworld(base):
-            season_obj = AniworldSeason(season_url)
+            season_obj = _aw_model(AniworldSeason, season_url)
             episodes = season_obj.episodes  # 1 Fetch; Nr.+Titel kommen von der Staffelseite
             result: List[Dict] = []
             for ep in episodes:
@@ -281,7 +307,9 @@ def get_episodes_for_season(base_url: str, season: int) -> List[Dict]:
                     "episode": int(num) if num is not None else 0,
                     "title_de": _clean_text(ep.title_de),
                     "title_en": _clean_text(ep.title_en),
-                    "url": ep.url,
+                    # Immer kanonische Form speichern/vergleichen (auch wenn die
+                    # Library noch alte /anime/stream/- oder /filme/-URLs liefert)
+                    "url": normalize_episode_url(ep.url),
                     "languages": [],
                 })
             return result
@@ -391,11 +419,12 @@ def search_anime(query: str, platform: str = "both", log_search: bool = False) -
             data = _aw_search.query(query) or []
             for item in data:
                 link = item.get("link", "") or ""
-                if "/anime/stream/" in link:
-                    full_url = link if link.startswith("http") else f"{canonical_origin(ANIWORLD)}{link}"
+                # Alte (/anime/stream/<slug>) und neue (/anime/<slug>) Linkform
+                full_url = link if link.startswith("http") else f"{canonical_origin(ANIWORLD)}{link}"
+                if get_series_key(full_url):
                     aniworld_results.append({
                         "title": _clean_text(item.get("title")),
-                        "url": full_url,
+                        "url": normalize_series_url(full_url),
                         "description": _clean_text(item.get("description")),
                         "platform": "AniWorld",
                     })
