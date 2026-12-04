@@ -14,8 +14,14 @@ from fastapi.templating import Jinja2Templates
 from .. import database as db
 from .. import automation, domains, downloader, scraper
 from ..config import (
+    ACCOUNT_TOKEN_SETTINGS,
     VALID_LANGUAGES,
     _deep_merge,
+    clean_account_token,
+    get_account_status,
+    is_valid_account_token,
+    mask_account_tokens,
+    merge_account_tokens,
     get_data_folder,
     get_download_path,
     get_film_naming_mode,
@@ -441,8 +447,8 @@ async def search(request: Request):
 
 @router.get("/config")
 async def get_config():
-    """Gibt die aktuelle Konfiguration zurück."""
-    return load_config()
+    """Gibt die aktuelle Konfiguration zurück (Konto-Tokens maskiert)."""
+    return mask_account_tokens(load_config())
 
 
 @router.post("/config")
@@ -458,7 +464,10 @@ async def update_config(request: Request):
 
     # Teil-Configs (z. B. ohne `domains`) auf die bestehende Config legen,
     # damit fehlende Bereiche erhalten bleiben statt die Validierung zu sprengen.
-    body = _deep_merge(load_config(), body)
+    stored = load_config()
+    # Maskierte Tokens (aus GET /config) → gespeicherten Wert behalten.
+    body = merge_account_tokens(body, stored)
+    body = _deep_merge(stored, body)
 
     errors = validate_config(body)
     if errors:
@@ -480,6 +489,57 @@ async def update_config(request: Request):
         status_code=500,
         content={"status": "error", "message": "Speichern fehlgeschlagen"},
     )
+
+
+# ──────────────────────── Konto-Token (remember_token) ────────────────────────
+# Eigener Endpunkt für das Tampermonkey-Skript, damit es nicht die komplette
+# Config schicken muss. Schreibende Requests laufen durch die Origin-Prüfung in
+# api/security.py: fremde Webseiten werden blockiert, Tampermonkey
+# (Extension-Origin) und Web-UI (same-origin) sind erlaubt. Der Token wird nie
+# zurückgegeben und nie geloggt.
+
+
+@router.get("/accounts")
+async def get_accounts():
+    """Welche Seiten einen gespeicherten Token haben (nur True/False)."""
+    return get_account_status(load_config())
+
+
+@router.post("/accounts/{site}/token")
+async def set_account_token(site: str, request: Request):
+    """Setzt (token="…") oder löscht (token="") den Token einer Seite."""
+    if site not in ACCOUNT_TOKEN_SETTINGS:
+        return JSONResponse(
+            status_code=404,
+            content={"status": "error", "message": f"Unbekannte Seite: {site}"},
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict) or not isinstance(body.get("token", ""), str):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "token fehlt"})
+
+    token = clean_account_token(body.get("token", ""))
+    entry = ACCOUNT_TOKEN_SETTINGS[site]
+    if not is_valid_account_token(token):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "status": "error",
+                "message": f"Ungültiger Token – nur den Wert des Cookies 'remember_token' von {entry['host']} senden",
+            },
+        )
+
+    cfg = load_config()
+    accounts = dict(cfg.get("accounts") or {})
+    accounts[entry["key"]] = token
+    cfg["accounts"] = accounts
+    if not save_config(cfg):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Speichern fehlgeschlagen"})
+
+    log(f"[CONFIG] Konto-Token für {entry['host']} {'gespeichert' if token else 'entfernt'}")
+    return {"status": "ok", "site": site, "set": bool(token)}
 
 
 # ──────────────────────── Film-Benennungsmigration ────────────────────────

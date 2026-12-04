@@ -6,6 +6,7 @@ Erstellt bei Bedarf eine Standardkonfiguration.
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -96,6 +97,14 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "blacklist": [],
         },
     },
+    # Login-Cookies (remember_token) für aniworld.to / serienstream.to.
+    # Werden nur an den aniworld-CLI-Prozess als Umgebungsvariable übergeben
+    # (ab AniWorld-Downloader v5.8.0). Leer = kein Konto / Wert aus der
+    # Umgebung (env_file) verwenden. Wie ein Passwort behandeln!
+    "accounts": {
+        "aniworld_remember_token": "",
+        "serienstream_remember_token": "",
+    },
     "data": {
         "folder": str(DEFAULT_DATA_DIR),
     },
@@ -113,6 +122,120 @@ VALID_MODES = [None, "default", "german", "new", "check", "german_new"]
 VALID_STORAGE_MODES = ["standard", "separate"]
 VALID_FILM_NAMING_MODES = ["local", "jellyfin"]
 AUTOMATION_MODES = ["german", "new", "german_new"]
+
+
+# ──────────────────────── Konto-Token (remember_token) ────────────────────────
+# Zuordnung: Config-Schlüssel → Umgebungsvariable der aniworld-Library.
+# Quelle: AniWorld-Downloader src/aniworld/models/common/http.py
+# (PLAYER_ACCOUNT_SETTINGS), eingeführt in v5.8.0.
+ACCOUNT_TOKEN_SETTINGS: Dict[str, Dict[str, str]] = {
+    "aniworld": {
+        "key": "aniworld_remember_token",
+        "env": "ANIWORLD_ANIWORLD_REMEMBER_TOKEN",
+        "host": "aniworld.to",
+    },
+    "serienstream": {
+        "key": "serienstream_remember_token",
+        "env": "ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN",
+        "host": "serienstream.to",
+    },
+}
+
+# Wird statt eines gespeicherten Tokens an den Browser geschickt. Enthält '*',
+# das in einem gültigen Token nie vorkommt → kommt dieser Wert per POST zurück,
+# bleibt der gespeicherte Token unverändert.
+TOKEN_MASK = "********"
+_TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/%=\-]+")  # wie in der aniworld-Library
+_TOKEN_MAX_LEN = 4096
+
+
+def clean_account_token(value: Any) -> str:
+    """Trimmt einen eingefügten Token und entfernt ein 'remember_token='-Präfix.
+
+    Hilft, wenn aus den DevTools die ganze Cookie-Zeile kopiert wurde.
+    """
+    text = str(value or "").strip().strip('"').strip("'").strip()
+    if text.lower().startswith("remember_token="):
+        text = text.split("=", 1)[1].strip()
+    if text.endswith(";"):
+        text = text[:-1].strip()
+    return text
+
+
+def is_valid_account_token(value: Any) -> bool:
+    """Leer ist erlaubt (= kein Token). Sonst nur Cookie-Zeichen, wie upstream."""
+    if value in (None, ""):
+        return True
+    return (
+        isinstance(value, str)
+        and len(value) <= _TOKEN_MAX_LEN
+        and bool(_TOKEN_RE.fullmatch(value))
+    )
+
+
+def mask_account_tokens(cfg: dict) -> dict:
+    """Kopie der Config, in der gesetzte Tokens durch TOKEN_MASK ersetzt sind.
+
+    Für alles, was die Config nach außen gibt (GET /config, Logs).
+    """
+    masked = dict(cfg)
+    accounts = dict(cfg.get("accounts") or {})
+    for entry in ACCOUNT_TOKEN_SETTINGS.values():
+        if accounts.get(entry["key"]):
+            accounts[entry["key"]] = TOKEN_MASK
+    masked["accounts"] = accounts
+    return masked
+
+
+def merge_account_tokens(new_cfg: dict, stored_cfg: dict) -> dict:
+    """Übernimmt Tokens aus einem POST: Maske = unverändert, sonst bereinigen.
+
+    "" löscht den Token, ein neuer Wert ersetzt ihn.
+    """
+    accounts = new_cfg.get("accounts")
+    if not isinstance(accounts, dict):
+        return new_cfg
+    stored = (stored_cfg.get("accounts") or {}) if isinstance(stored_cfg, dict) else {}
+    result = dict(accounts)
+    for entry in ACCOUNT_TOKEN_SETTINGS.values():
+        key = entry["key"]
+        if key not in result:
+            continue
+        if result[key] == TOKEN_MASK:
+            result[key] = stored.get(key, "")
+        elif result[key] is None:
+            result[key] = ""
+        elif isinstance(result[key], str):
+            result[key] = clean_account_token(result[key])
+    out = dict(new_cfg)
+    out["accounts"] = result
+    return out
+
+
+def get_account_status(cfg: dict) -> Dict[str, bool]:
+    """{'aniworld': True, 'serienstream': False} – ob ein Token gespeichert ist."""
+    accounts = cfg.get("accounts") or {}
+    return {site: bool(accounts.get(e["key"])) for site, e in ACCOUNT_TOKEN_SETTINGS.items()}
+
+
+def get_account_env(cfg: dict, site: Optional[str] = None) -> Dict[str, str]:
+    """Umgebungsvariablen für den aniworld-Prozess.
+
+    Args:
+        site: 'aniworld' / 'serienstream' → nur der Token dieser Seite;
+              None → alle gesetzten Tokens.
+    Leere Tokens werden NICHT gesetzt, damit ein Wert aus der Umgebung
+    (Docker env_file, ~/.aniworld/.env) weiter greift.
+    """
+    accounts = cfg.get("accounts") or {}
+    env: Dict[str, str] = {}
+    for name, entry in ACCOUNT_TOKEN_SETTINGS.items():
+        if site is not None and name != site:
+            continue
+        token = accounts.get(entry["key"])
+        if token and is_valid_account_token(token):
+            env[entry["env"]] = token
+    return env
 
 
 # ──────────────────────── Sprach-Normalisierung ────────────────────────
@@ -410,6 +533,18 @@ def validate_config(cfg: dict) -> List[str]:
         blacklist = mode_cfg.get("blacklist", [])
         if not _validate_string_list(blacklist):
             errors.append(f"automation.{mode}.blacklist muss eine Liste von Strings sein")
+
+    # Konten (Token-Wert nie in die Fehlermeldung schreiben!)
+    accounts = cfg.get("accounts", {})
+    if not isinstance(accounts, dict):
+        errors.append("accounts muss ein Objekt sein")
+    else:
+        for entry in ACCOUNT_TOKEN_SETTINGS.values():
+            if not is_valid_account_token(accounts.get(entry["key"], "")):
+                errors.append(
+                    f"accounts.{entry['key']}: ungültiger Token – nur den Wert des "
+                    f"Cookies 'remember_token' von {entry['host']} einfügen"
+                )
 
     # Logging
     logging_cfg = cfg.get("logging", {}) or {}

@@ -33,6 +33,14 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - TZ=Europe/Berlin
+    # Optional: Login-Token für aniworld.to / serienstream.to (ab aniworld v5.8.0).
+    # Alternativ im Web-UI unter Einstellungen → Konten eintragen.
+    # ⚠ Auf eigenes Risiko – das Konto kann eingeschränkt oder gesperrt werden.
+    # Datei auf dem Host anlegen (nicht committen!), z.B.:
+    #   ANIWORLD_ANIWORLD_REMEMBER_TOKEN=...
+    #   ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN=...
+    # env_file:
+    #   - ./aniloader.env
     dns:
       - 8.8.8.8
       - 1.1.1.1

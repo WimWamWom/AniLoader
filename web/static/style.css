@@ -2021,3 +2021,14 @@ input[type="checkbox"] {
   letter-spacing: 0.02em;
   vertical-align: middle;
 }
+
+/* ── Konto-Token: Risiko-Hinweis ── */
+.account-warning {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 4px 0 14px;
+  font-size: 0.88em;
+  line-height: 1.5;
+}

@@ -31,6 +31,7 @@ docker run -d -p 5050:5050 -v ./data:/app/data -v ./Downloads:/app/Downloads wim
   - [API](#api)
   - [Tampermonkey](#tampermonkey)
 - [Konfiguration](#konfiguration)
+  - [Konto-Token (aniworld.to / serienstream.to)](#konto-token-aniworldto--serienstreamto)
 - [Automation](#automation)
 - [Volumes & Pfade](#volumes--pfade)
 - [Datei-Struktur](#datei-struktur)
@@ -115,6 +116,10 @@ services:
     environment:
       - TZ=Europe/Berlin
       - PYTHONUNBUFFERED=1
+    # Optional: Konto-Token (siehe "Konto-Token" unten). Die Datei muss
+    # existieren, sobald die Zeile aktiv ist.
+    # env_file:
+    #   - ./aniloader.env
     dns:
       - 8.8.8.8
       - 1.1.1.1
@@ -203,6 +208,7 @@ docker compose logs -f
 - **Film-Benennung:** Lokal (`Film01 - Titel.mkv`) oder Jellyfin (`S00E001 - Titel.mkv`) wählbar; bei Modusänderung erscheint ein Button zum automatischen Umbenennen aller vorhandenen Dateien
 - Sprachpriorität per Drag & Drop
 - Autostart, Titel-Refresh, System-Settings
+- **🔑 Konten:** Login-Token (`remember_token`) für aniworld.to / serienstream.to als Passwortfeld (siehe [Konto-Token](#konto-token-aniworldto--serienstreamto))
 
 ### API
 **Base URL:** `http://localhost:5050`  
@@ -271,6 +277,7 @@ const SERVER_IP = "192.168.1.100";    // Docker-Host-IP
 const SERVER_PORT = 5050;
 ```
 4. **Button auf aniworld.to/serienstream.to** nutzen
+5. Optional: Tampermonkey-Menü → **„AniLoader – Konto-Token senden“** überträgt den Login-Token der aktuellen Seite (siehe [Konto-Token](#konto-token-aniworldto--serienstreamto))
 
 ---
 
@@ -326,6 +333,10 @@ download:
 logging:
   log_retention_days: 7      # Logs nach X Tagen automatisch löschen
 
+accounts:                    # Login-Token (remember_token), wie Passwörter behandeln
+  aniworld_remember_token: ""      # leer = Gast bzw. Wert aus env_file
+  serienstream_remember_token: ""
+
 data:
   folder: /app/data          # Config, DB, Logs (gemounted!)
 ```
@@ -337,6 +348,56 @@ data:
 - **new:** Neue Episoden-Check
 - **german_new:** German + New in einem Lauf
 - **check:** Integritätsprüfung
+
+### Konto-Token (aniworld.to / serienstream.to)
+
+Seit **AniWorld-Downloader v5.8.0** kann der Download mit dem Login deines Kontos laufen. Nimmt die Seite die
+Anmeldung an, öffnet aniworld den Hoster oft **ohne Verifizierungsfenster**. Andere Mirrors und Hoster können
+trotzdem eine Verifizierung verlangen.
+
+> ⚠️ **Nutzung auf eigenes Risiko.** Es ist nicht bekannt, wie die Seiten viele Downloads über ein angemeldetes
+> Konto bewerten. **Dein Konto kann eingeschränkt oder gesperrt werden.** Im Zweifel leer lassen oder ein
+> separates Konto nur für den Downloader nutzen. Sperren liegen außerhalb des Supports von AniLoader und
+> AniWorld-Downloader.
+
+| Seite | Umgebungsvariable der aniworld-Library | Feld in AniLoader |
+|---|---|---|
+| `aniworld.to` | `ANIWORLD_ANIWORLD_REMEMBER_TOKEN` | `accounts.aniworld_remember_token` |
+| `serienstream.to` | `ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN` | `accounts.serienstream_remember_token` |
+
+**Token holen:** Im normalen Browser auf der Seite anmelden → F12 → Chrome: *Application → Storage → Cookies*,
+Firefox: *Web-Speicher → Cookies* → Zeile `remember_token` → nur den **Wert** kopieren. Jede Seite hat ihren
+eigenen Wert.
+
+**Eintragen – drei Wege (einer reicht):**
+
+1. **Web-UI:** Einstellungen → 🔑 Konten → Wert einfügen → Speichern. Wirkt ab dem nächsten Download, kein
+   Neustart nötig. Der Token landet in `data/config.yaml` und wird von der API nie im Klartext zurückgegeben.
+2. **Tampermonkey:** Auf der angemeldeten Seite Tampermonkey-Menü → „AniLoader – Konto-Token senden“.
+   Das Cookie ist HttpOnly, deshalb muss Tampermonkey Cookies lesen dürfen:
+   *Tampermonkey → Einstellungen → Konfigurationsmodus „Fortgeschritten“ → Sicherheit →
+   „Skripten erlauben, auf Cookies zuzugreifen“ = „Alle“*. Ohne diese Einstellung meldet das Skript, dass kein
+   Token gefunden wurde.
+3. **Docker `env_file`:** Datei auf dem Host anlegen (nicht ins Git!) und in der `docker-compose.yml` unter
+   `env_file` einbinden, danach den Container **neu erstellen** (`docker compose up -d --force-recreate`):
+
+   ```bash
+   # aniloader.env  – chmod 600 aniloader.env
+   ANIWORLD_ANIWORLD_REMEMBER_TOKEN=dein_wert
+   ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN=
+   ```
+
+**Vorrang:** Ein in AniLoader gespeicherter Token (Web-UI/Tampermonkey) überschreibt den Wert aus `env_file`.
+Ist das Feld in AniLoader leer, greift der Wert aus `env_file`. AniLoader gibt an jeden Download nur den Token
+der passenden Seite weiter; die aniworld-Library schickt ihn ausschließlich an den HTTPS-Player-Endpunkt
+(`/r`) dieser Seite.
+
+**Voraussetzung:** aniworld **≥ 5.8.0** im Container. Das Image installiert die Library beim Build aus dem
+`models`-Branch – nach dem Update also das Image neu bauen (`docker compose build --no-cache`). Ist eine ältere
+Version installiert, steht beim ersten Download mit Token eine Warnung im Log.
+
+**Token ungültig?** Meldet das Log „did not return a hoster for the saved login“, nimmt die Seite den Token
+nicht mehr an: neu anmelden, neuen Wert eintragen.
 
 ---
 

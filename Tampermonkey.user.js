@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniLoader Export-Button
 // @namespace    AniLoader
-// @version      2.5
+// @version      2.6
 // @icon         https://raw.githubusercontent.com/WimWamWom/AniLoader/main/web/static/AniLoader.png
 // @description  Fügt einen Download-Button auf aniworld.to / serienstream.to ein, der Serien an den AniLoader-Server sendet.
 // @author       WimWamWom
@@ -18,6 +18,8 @@
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_cookie
+// @grant        GM.cookie
 // @connect      *
 // ==/UserScript==
 
@@ -217,9 +219,112 @@
         location.reload();
     }
 
+    // ── Konto-Token (remember_token) an AniLoader senden ──
+    //
+    // Das Cookie ist in der Regel HttpOnly, also per document.cookie nicht
+    // lesbar. Tampermonkey kann es über GM_cookie lesen, aber nur wenn in
+    // Tampermonkey "Konfigurationsmodus: Fortgeschritten" und unter
+    // "Sicherheit" → "Skripten erlauben, auf Cookies zuzugreifen" = "Alle"
+    // eingestellt ist. Der Token wird nur an den eigenen AniLoader-Server
+    // geschickt und hier nirgends gespeichert.
+
+    function accountSite() {
+        const host = location.hostname.replace(/^www\./, '');
+        if (host === 'aniworld.to') return { site: 'aniworld', host: 'aniworld.to' };
+        // s.to / serienstream.cx / IP sind Aliase – der Downloader nutzt den
+        // Login von serienstream.to.
+        return { site: 'serienstream', host: 'serienstream.to' };
+    }
+
+    function gmCookieList(details) {
+        return new Promise((resolve, reject) => {
+            if (typeof GM !== 'undefined' && GM.cookie && typeof GM.cookie.list === 'function') {
+                GM.cookie.list(details).then(resolve, reject);
+                return;
+            }
+            if (typeof GM_cookie !== 'undefined' && GM_cookie && typeof GM_cookie.list === 'function') {
+                GM_cookie.list(details, (cookies, error) => error ? reject(error) : resolve(cookies || []));
+                return;
+            }
+            reject(new Error('GM_cookie nicht verfügbar'));
+        });
+    }
+
+    async function readRememberToken(host) {
+        const url = `https://${host}/`;
+        const attempts = [
+            { url, name: 'remember_token' },
+            // Neuere Chromium-Versionen partitionieren Cookies.
+            { url, name: 'remember_token', partitionKey: {} },
+        ];
+        for (const details of attempts) {
+            try {
+                const cookies = await gmCookieList(details);
+                const hit = (cookies || []).find(c => c && c.name === 'remember_token' && c.value);
+                if (hit) return hit.value;
+            } catch (e) { /* nächsten Versuch */ }
+        }
+        // Fallback: nur möglich, wenn das Cookie NICHT HttpOnly ist.
+        if (location.hostname.replace(/^www\./, '') === host) {
+            const m = document.cookie.match(/(?:^|;\s*)remember_token=([^;]+)/);
+            if (m) return decodeURIComponent(m[1]);
+        }
+        return null;
+    }
+
+    async function sendAccountToken() {
+        const { site, host } = accountSite();
+        const ok = confirm(
+            `[AniLoader] Login-Token von ${host} an AniLoader senden?\n\n` +
+            '⚠️ Nutzung auf eigenes Risiko: Es ist unklar, wie die Seite viele Downloads über ein ' +
+            'angemeldetes Konto bewertet. Dein Konto kann eingeschränkt oder gesperrt werden. ' +
+            'Im Zweifel ein separates Konto nur für den Downloader verwenden.'
+        );
+        if (!ok) return;
+
+        const token = await readRememberToken(host);
+        if (!token) {
+            alert(
+                `[AniLoader] Kein remember_token für ${host} gefunden.\n\n` +
+                `• Bist du auf ${host} angemeldet (mit "Angemeldet bleiben")?\n` +
+                '• Tampermonkey darf HttpOnly-Cookies nur lesen, wenn du einstellst:\n' +
+                '   Tampermonkey → Einstellungen → Konfigurationsmodus: "Fortgeschritten"\n' +
+                '   → Sicherheit → "Skripten erlauben, auf Cookies zuzugreifen": "Alle"\n' +
+                '• Alternativ den Wert per F12 → Cookies kopieren und in AniLoader unter\n' +
+                '   Einstellungen → Konten einfügen.'
+            );
+            return;
+        }
+        try {
+            const res = await apiPost(`/accounts/${site}/token`, { token });
+            if (res && res.status === 'ok') {
+                alert(`[AniLoader] ✅ Token für ${host} gespeichert.`);
+            } else {
+                alert(`[AniLoader] Fehler: ${(res && res.message) || 'unbekannt'}`);
+            }
+        } catch (e) {
+            alert(`[AniLoader] Senden fehlgeschlagen (${e.message}). Server erreichbar? Ab AniLoader mit Konto-Unterstützung nötig.`);
+        }
+    }
+
+    async function removeAccountToken() {
+        const { site, host } = accountSite();
+        if (!confirm(`[AniLoader] Gespeicherten Token für ${host} in AniLoader löschen?`)) return;
+        try {
+            const res = await apiPost(`/accounts/${site}/token`, { token: '' });
+            alert(res && res.status === 'ok'
+                ? `[AniLoader] Token für ${host} entfernt.`
+                : `[AniLoader] Fehler: ${(res && res.message) || 'unbekannt'}`);
+        } catch (e) {
+            alert(`[AniLoader] Entfernen fehlgeschlagen (${e.message}).`);
+        }
+    }
+
     if (typeof GM_registerMenuCommand === 'function') {
         GM_registerMenuCommand('AniLoader – Einstellungen', openSettings);
         GM_registerMenuCommand('AniLoader – Einstellungen zurücksetzen', resetSettings);
+        GM_registerMenuCommand('AniLoader – Konto-Token senden', sendAccountToken);
+        GM_registerMenuCommand('AniLoader – Konto-Token entfernen', removeAccountToken);
     }
 
     // ── Serien-URL extrahieren ──

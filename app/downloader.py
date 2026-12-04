@@ -25,7 +25,9 @@ from typing import Any, Dict, List, Optional
 import random
 from . import database as db
 from . import scraper
+from .domains import detect_platform
 from .config import (
+    get_account_env,
     get_data_folder,
     get_download_path,
     get_film_naming_mode,
@@ -130,6 +132,53 @@ def _clean_cli_lines(text: str) -> List[str]:
         lines.append(line)
 
     return lines
+
+
+# Ab dieser aniworld-Version wertet die Library die *_REMEMBER_TOKEN-Variablen aus.
+_ACCOUNT_TOKEN_MIN_VERSION = (5, 8, 0)
+_account_version_warned = False
+
+
+def _aniworld_version() -> Optional[tuple]:
+    """Installierte aniworld-Version als Tupel, None wenn unbekannt."""
+    try:
+        from importlib.metadata import version
+
+        nums = re.findall(r"\d+", version("aniworld"))
+        return tuple(int(n) for n in nums[:3]) if nums else None
+    except Exception:
+        return None
+
+
+def _account_token_env(episode_url: str) -> Dict[str, str]:
+    """Token der passenden Seite als Umgebungsvariable (leer = nichts setzen).
+
+    Es wird nur der Token der Seite übergeben, zu der die Episode gehört.
+    """
+    global _account_version_warned
+    try:
+        env = get_account_env(load_config(), detect_platform(episode_url))
+    except Exception as e:
+        debug(f"[ACCOUNT] Token konnte nicht gelesen werden: {type(e).__name__}")
+        return {}
+    if env and not _account_version_warned:
+        _account_version_warned = True
+        installed = _aniworld_version()
+        if installed is not None and installed < _ACCOUNT_TOKEN_MIN_VERSION:
+            log(
+                "[WARN] Konto-Token gesetzt, aber aniworld "
+                f"{'.'.join(map(str, installed))} ist installiert – Token werden erst ab "
+                "v5.8.0 genutzt. aniworld aktualisieren bzw. Docker-Image neu bauen."
+            )
+    return env
+
+
+def _redact(line: str, secrets: List[str]) -> str:
+    """Ersetzt Token-Werte in CLI-Ausgaben, falls die Library sie je ausgibt."""
+    for secret in secrets:
+        if secret:
+            line = line.replace(secret, "***")
+    return line
 
 
 def _parse_season_episode_from_url(episode_url: str) -> Optional[tuple[int, int]]:
@@ -404,6 +453,14 @@ def _run_aniworld_download(
         subprocess_env.setdefault("DISPLAY", ":99")
     cli_url = _normalize_aniworld_cli_url(episode_url)
 
+    # Konto-Token (remember_token) aus den Einstellungen. Ist keiner gesetzt,
+    # bleibt ein Wert aus der Umgebung (Docker env_file) unangetastet.
+    account_env = _account_token_env(cli_url)
+    subprocess_env.update(account_env)
+    secrets = list(account_env.values())
+    if account_env:
+        debug("[ACCOUNT] Konto-Token wird verwendet (" + ", ".join(sorted(account_env)) + ")")
+
     if cli_url != episode_url:
         log(f"[CMD] Normalisiere URL für aniworld CLI: {episode_url} -> {cli_url}")
 
@@ -440,7 +497,7 @@ def _run_aniworld_download(
 
         # Log Output
         for line in _clean_cli_lines(stdout_text):
-            log(f"[ANIWORLD] {line}")
+            log(f"[ANIWORLD] {_redact(line, secrets)}")
 
         if returncode == 0:
             # Kurz warten bis Dateisystem aufholt
@@ -450,7 +507,7 @@ def _run_aniworld_download(
         # Fehlerausgabe prüfen
         stderr_text = stderr_text or ""
         for line in _clean_cli_lines(stderr_text):
-            log(f"[ANIWORLD-ERR] {line}")
+            log(f"[ANIWORLD-ERR] {_redact(line, secrets)}")
 
         if _is_resource_exhaustion(stderr_text):
             log(

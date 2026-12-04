@@ -613,6 +613,7 @@
     <button class="settings-pill active" data-settings="settings-storage">📁 Speicherorte</button>
     <button class="settings-pill" data-settings="settings-download">⚙️ Download</button>
     <button class="settings-pill" data-settings="settings-system">🖥️ System</button>
+    <button class="settings-pill" data-settings="settings-accounts">🔑 Konten</button>
   </div>
 
   <!-- Speicherorte -->
@@ -791,6 +792,61 @@
         Eine Adresse pro Zeile, mit <code>http://</code> oder <code>https://</code>, ohne Pfad.
         Diese Seite läuft gerade unter <code id="cfg-current-origin"></code>
         <button type="button" class="btn btn-secondary btn-sm" onclick="addCurrentOrigin()">➕ Übernehmen</button>
+      </span>
+    </div>
+  </div>
+
+  <!-- Konten (remember_token) -->
+  <div id="settings-accounts" class="settings-panel">
+    <div class="card">
+      <div class="card-head">
+        <h3>🔑 Konto-Token</h3>
+        <p class="card-desc">Mit dem Login-Cookie deines Kontos kann aniworld den Hoster oft ohne Verifizierungsfenster öffnen</p>
+      </div>
+
+      <div class="account-warning">
+        <strong>⚠️ Nutzung auf eigenes Risiko.</strong>
+        Laut AniWorld-Downloader (ab v5.8.0) ist unklar, wie aniworld.to und serienstream.to viele Downloads
+        über ein angemeldetes Konto bewerten. <strong>Dein Konto kann eingeschränkt oder gesperrt werden.</strong>
+        Im Zweifel leer lassen oder ein separates Konto nur für den Downloader verwenden.
+        Andere Mirrors und Hoster können trotzdem eine Verifizierung verlangen.
+      </div>
+
+      <div class="setting-row">
+        <label for="cfg-token-aniworld">aniworld.to</label>
+        <div class="path-input-group">
+          <input type="password" id="cfg-token-aniworld" autocomplete="off" spellcheck="false"
+                 placeholder="Wert des Cookies remember_token">
+          <button type="button" class="btn-browse" onclick="clearAccountToken('aniworld')" title="Token entfernen">🗑️ Entfernen</button>
+        </div>
+      </div>
+      <span class="setting-hint" id="cfg-token-aniworld-status"></span>
+
+      <div class="setting-row">
+        <label for="cfg-token-serienstream">serienstream.to</label>
+        <div class="path-input-group">
+          <input type="password" id="cfg-token-serienstream" autocomplete="off" spellcheck="false"
+                 placeholder="Wert des Cookies remember_token">
+          <button type="button" class="btn-browse" onclick="clearAccountToken('serienstream')" title="Token entfernen">🗑️ Entfernen</button>
+        </div>
+      </div>
+      <span class="setting-hint" id="cfg-token-serienstream-status"></span>
+
+      <div class="setting-divider"></div>
+
+      <span class="setting-hint">
+        <strong>So findest du den Token:</strong>
+        1. Im normalen Browser auf der Seite anmelden.
+        2. Entwicklertools öffnen (F12) → Chrome: <em>Application → Storage → Cookies</em>, Firefox: <em>Web-Speicher → Cookies</em>.
+        3. Zeile <code>remember_token</code> suchen und nur den <strong>Wert</strong> kopieren und hier einfügen.
+        Jede Seite hat ihren eigenen Wert. Alternativ überträgt das Tampermonkey-Skript den Token per Menü
+        „AniLoader – Konto-Token senden“.
+      </span>
+      <span class="setting-hint">
+        Den Token wie ein Passwort behandeln. AniLoader zeigt ihn nach dem Speichern nicht mehr an und gibt ihn nur
+        an den aniworld-Download der passenden Seite weiter. Nimmt die Seite ihn nicht mehr an: neu anmelden und
+        den neuen Wert eintragen. Leeres Feld = kein Token aus AniLoader (ein Wert aus Docker <code>env_file</code> greift dann weiter).
+        Details: <a href="https://www.phoenixthrush.com/AniWorld-Downloader-Docs/configuration#aniworld-and-serienstream-account-sessions" target="_blank" rel="noopener noreferrer">AniWorld-Downloader-Doku</a>.
       </span>
     </div>
   </div>

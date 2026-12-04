@@ -1274,6 +1274,9 @@ function renderSettings(cfg) {
   const currentOrigin = $('#cfg-current-origin');
   if (currentOrigin) currentOrigin.textContent = window.location.origin;
 
+  // Konten (Tokens kommen vom Server nur maskiert)
+  renderAccountTokens(cfg);
+
   // Storage
   $('#cfg-storage-mode').value = cfg.storage?.mode || 'standard';
   $('#cfg-download-path').value = cfg.storage?.download_path || '';
@@ -1373,7 +1376,7 @@ async function migrateFilmNaming() {
       // Config speichern mit neuem film_naming_mode
       const cfg = buildConfigFromForm();
       await api('/config', { method: 'POST', body: JSON.stringify(cfg) });
-      currentConfig = cfg;
+      currentConfig = _maskAccountTokens(cfg);
 
       // UI-Status aktualisieren: kein Migrations-Hinweis mehr nötig
       const migrateWrap = $('#film-naming-migrate-wrap');
@@ -1495,6 +1498,70 @@ function addCurrentOrigin() {
   field.value = origins.join('\n');
 }
 
+// ── Konto-Token (remember_token) ──
+// Der Server liefert gespeicherte Tokens nur als ACCOUNT_TOKEN_MASK. Bleibt die
+// Maske im Feld stehen, behält der Server den gespeicherten Wert; ein leeres
+// Feld löscht ihn, ein neuer Wert ersetzt ihn.
+const ACCOUNT_TOKEN_MASK = '********';
+const ACCOUNT_SITES = {
+  aniworld: 'aniworld_remember_token',
+  serienstream: 'serienstream_remember_token',
+};
+
+function renderAccountTokens(cfg) {
+  for (const [site, key] of Object.entries(ACCOUNT_SITES)) {
+    const field = $(`#cfg-token-${site}`);
+    if (!field) continue;
+    field.value = cfg.accounts?.[key] ? ACCOUNT_TOKEN_MASK : '';
+    field.dataset.dirty = '';
+    _updateAccountTokenStatus(site);
+    field.oninput = () => { field.dataset.dirty = '1'; _updateAccountTokenStatus(site); };
+  }
+}
+
+function _updateAccountTokenStatus(site) {
+  const field = $(`#cfg-token-${site}`);
+  const status = $(`#cfg-token-${site}-status`);
+  if (!field || !status) return;
+  const value = field.value.trim();
+  if (value === ACCOUNT_TOKEN_MASK) {
+    status.textContent = '✅ Token gespeichert';
+  } else if (value) {
+    status.textContent = '✏️ Neuer Token – wird beim Speichern übernommen';
+  } else {
+    status.textContent = '— Kein Token (Download als Gast)';
+  }
+}
+
+function clearAccountToken(site) {
+  const field = $(`#cfg-token-${site}`);
+  if (!field) return;
+  field.value = '';
+  field.dataset.dirty = '1';
+  _updateAccountTokenStatus(site);
+}
+
+// Nur Felder schicken, die im Formular geändert wurden. Fehlt ein Schlüssel,
+// behält der Server den gespeicherten Wert – so löscht z.B. das Speichern der
+// Automation keinen Token, den Tampermonkey inzwischen gesendet hat.
+function _readAccountTokens() {
+  const accounts = {};
+  for (const [site, key] of Object.entries(ACCOUNT_SITES)) {
+    const field = $(`#cfg-token-${site}`);
+    if (field && field.dataset.dirty) accounts[key] = field.value.trim();
+  }
+  return accounts;
+}
+
+// Nach dem Speichern keine Klartext-Tokens im Speicher/Formular behalten.
+function _maskAccountTokens(cfg) {
+  const accounts = { ...(currentConfig.accounts || {}), ...(cfg.accounts || {}) };
+  for (const key of Object.values(ACCOUNT_SITES)) {
+    if (accounts[key]) accounts[key] = ACCOUNT_TOKEN_MASK;
+  }
+  return { ...cfg, accounts };
+}
+
 function buildConfigFromForm() {
   return {
     // Alle Bereiche, die das Formular nicht selbst bearbeitet (z. B. domains),
@@ -1524,6 +1591,7 @@ function buildConfigFromForm() {
       autostart_mode: $('#cfg-autostart').value || null,
       refresh_titles: $('#cfg-refresh-titles').checked,
     },
+    accounts: _readAccountTokens(),
     data: currentConfig.data || {},
     logging: currentConfig.logging || { log_retention_days: 7, level: 'info' },
     automation: collectAutomationSettings(),
@@ -1552,7 +1620,8 @@ async function saveSettings() {
     });
     if (res.status === 'ok') {
       showMsg('#settings-msg', 'Einstellungen gespeichert', 'success');
-      currentConfig = cfg;
+      currentConfig = _maskAccountTokens(cfg);
+      renderAccountTokens(currentConfig);
     } else {
       showMsg('#settings-msg', `Fehler: ${(res.errors||[]).join(', ') || res.message || 'unbekannt'}`, 'danger');
     }
@@ -1768,7 +1837,7 @@ async function saveAutomationSettings() {
     });
     if (res.status === 'ok') {
       showMsg('#automation-msg', 'Automation gespeichert', 'success');
-      currentConfig = cfg;
+      currentConfig = _maskAccountTokens(cfg);
       await loadAutomationStatus();
       await loadAutomationHistory();
     } else {
