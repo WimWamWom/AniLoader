@@ -42,13 +42,15 @@ from .file_manager import (
     episode_already_downloaded,
     find_downloaded_file,
     find_episode_files,
+    find_single_tmp_video,
     get_free_space_gb,
     get_storage_path,
     get_tmp_path,
+    list_tmp_files,
     move_tmp_to_final,
 
 )
-from .logger import debug, log, start_new_run
+from .logger import LEVEL_DEBUG, debug, get_level, log, start_new_run
 
 # ──────────────────────── Status-Tracking ────────────────────────
 
@@ -461,6 +463,11 @@ def _run_aniworld_download(
     if account_env:
         debug("[ACCOUNT] Konto-Token wird verwendet (" + ", ".join(sorted(account_env)) + ")")
 
+    # Im Debug-Level auch die Debug-Ausgabe der aniworld-Library anfordern
+    # (Provider-Wahl, Retries, Dateipfade). Ein Wert aus der Umgebung gewinnt.
+    if get_level() <= LEVEL_DEBUG:
+        subprocess_env.setdefault("ANIWORLD_DEBUG_MODE", "1")
+
     if cli_url != episode_url:
         log(f"[CMD] Normalisiere URL für aniworld CLI: {episode_url} -> {cli_url}")
 
@@ -484,6 +491,7 @@ def _run_aniworld_download(
             log(f"[RETRY] HTTP 403 erkannt – warte {_CDN_403_RETRY_DELAY}s vor Versuch {attempt + 1} …")
             time.sleep(_CDN_403_RETRY_DELAY)
 
+        started = time.monotonic()
         try:
             stdout_text, stderr_text, returncode = _run_process_group(
                 cmd, timeout=timeout, env=subprocess_env, is_windows=is_windows
@@ -495,17 +503,27 @@ def _run_aniworld_download(
             log(f"[ERROR] Subprocess-Fehler: {e}")
             return False
 
+        duration = time.monotonic() - started
+        debug(f"[ANIWORLD] Exit-Code {returncode} nach {duration:.0f}s")
+
         # Log Output
         for line in _clean_cli_lines(stdout_text):
             log(f"[ANIWORLD] {_redact(line, secrets)}")
 
+        stderr_text = stderr_text or ""
+
         if returncode == 0:
+            # aniworld schreibt sein Logging (Warnungen, Provider-Fallbacks,
+            # Debug-Zeilen) auf stderr – auch bei Erfolg. Früher wurde das hier
+            # verworfen; dann fehlte genau die Info, warum keine Datei entstand.
+            for line in _clean_cli_lines(stderr_text):
+                log(f"[ANIWORLD] {_redact(line, secrets)}")
             # Kurz warten bis Dateisystem aufholt
             time.sleep(3)
             return True
 
         # Fehlerausgabe prüfen
-        stderr_text = stderr_text or ""
+        log(f"[ANIWORLD-ERR] Exit-Code {returncode} nach {duration:.0f}s")
         for line in _clean_cli_lines(stderr_text):
             log(f"[ANIWORLD-ERR] {_redact(line, secrets)}")
 
@@ -578,6 +596,46 @@ def _resolve_target_dir(
         season=season,
         is_film=is_film,
     )
+
+
+def _find_tmp_fallback(
+    tmp_path: Path, season: int, episode_num: int, episode_url: str, ep_label: str
+) -> Optional[Path]:
+    """Sucht die Download-Datei, wenn sie nicht unter der erwarteten Nummer liegt.
+
+    AniLoader nummeriert aniworld-Episoden wie die Staffelseite (z. B. One Piece
+    S23E1156). Die aniworld-CLI liest die Nummer dagegen von der Episodenseite und
+    fällt auf den Staffel-Index aus der URL zurück (S23E001), wenn dort keine
+    "Episode N"-Markierung steht. Dann passt das Suchmuster nicht, obwohl die
+    Datei korrekt heruntergeladen wurde.
+    """
+    parsed = _parse_season_episode_from_url(episode_url)
+    if parsed and parsed != (season, episode_num):
+        url_season, url_episode = parsed
+        found = find_downloaded_file(str(tmp_path), url_season, url_episode)
+        if found:
+            log(
+                f"[TMP] {ep_label} – aniworld hat nach Staffel-Index benannt "
+                f"(S{url_season:02d}E{url_episode:03d}): {found.name}"
+            )
+            return found
+
+    found = find_single_tmp_video(tmp_path)
+    if found:
+        log(f"[TMP] {ep_label} – einzige Videodatei im TMP übernommen: {found.name}")
+    return found
+
+
+def _log_tmp_contents(tmp_path: Path) -> None:
+    """Schreibt den TMP-Inhalt ins Log, damit ein Fehlschlag nachvollziehbar ist."""
+    entries = list_tmp_files(tmp_path)
+    if not entries:
+        log(f"[TMP] Inhalt von {tmp_path}: leer – aniworld hat keine Datei abgelegt")
+        return
+    log(f"[TMP] Inhalt von {tmp_path}:")
+    for rel, size in entries:
+        size_txt = f"{size / (1024 ** 2):.1f} MB" if size >= 0 else "?"
+        log(f"[TMP]   {rel} ({size_txt})")
 
 
 def _download_episode(
@@ -754,7 +812,10 @@ def _download_episode(
 
         found = find_downloaded_file(str(tmp_path), season, episode_num)
         if not found:
+            found = _find_tmp_fallback(tmp_path, season, episode_num, episode_url, ep_label)
+        if not found:
             log(f"[WARN] {ep_label} [{lang}] – keine Datei im TMP gefunden")
+            _log_tmp_contents(tmp_path)
             failed_languages.append(lang)
             continue
 

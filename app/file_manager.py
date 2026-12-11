@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from .config import get_download_path
 from .logger import debug, log
@@ -663,6 +663,60 @@ def get_tmp_path(base_download_path) -> Path:
         <base_download_path>/.tmp/
     """
     return Path(base_download_path) / ".tmp"
+
+
+_VIDEO_EXTS = (".mkv", ".mp4")
+# Zwischendateien der aniworld-CLI (ffmpeg-Teilstreams, Remux-Zwischenschritte).
+_TMP_WORK_MARKERS = (".temp_", ".new.", ".convert.", ".hlswork", ".part")
+
+
+def list_tmp_files(tmp_path: Path, limit: int = 30) -> List[tuple]:
+    """Listet alle Dateien im TMP (rekursiv) als (relativer Pfad, Größe in Bytes).
+
+    Dient der Fehlersuche, wenn nach einem Download keine passende Datei
+    gefunden wurde – so steht im Log, was aniworld tatsächlich abgelegt hat.
+    """
+    base = Path(tmp_path)
+    if not base.exists():
+        return []
+    entries: List[tuple] = []
+    for f in sorted(base.rglob("*")):
+        if not f.is_file():
+            continue
+        try:
+            size = f.stat().st_size
+        except OSError:
+            size = -1
+        entries.append((f.relative_to(base).as_posix(), size))
+        if len(entries) >= limit:
+            break
+    return entries
+
+
+def find_single_tmp_video(tmp_path: Path, min_size: int = 1_000_000) -> Optional[Path]:
+    """Gibt die einzige fertige Videodatei im TMP zurück, sonst None.
+
+    Das TMP wird vor jedem Download geleert und enthält danach genau eine
+    Episode in genau einer Sprache. Liegt dort genau eine fertige Videodatei,
+    ist sie die gesuchte – auch wenn aniworld sie anders nummeriert hat als
+    AniLoader (z. B. Staffel-Index S23E001 statt absoluter Nummer S23E1156).
+    Bei mehreren Kandidaten wird bewusst nichts geraten.
+    """
+    base = Path(tmp_path)
+    if not base.exists():
+        return None
+    candidates = []
+    for f in base.rglob("*"):
+        if not f.is_file() or f.suffix.lower() not in _VIDEO_EXTS:
+            continue
+        if any(marker in f.name for marker in _TMP_WORK_MARKERS):
+            continue
+        try:
+            if f.stat().st_size > min_size:
+                candidates.append(f)
+        except OSError:
+            continue
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def clear_tmp(tmp_path: Path) -> None:

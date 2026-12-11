@@ -64,3 +64,42 @@ def test_sanitize_filename():
 )
 def test_episode_group_key(stem, key):
     assert fm._episode_group_key(stem) == key
+
+
+def _write(path, size):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        f.truncate(size)
+
+
+def test_find_downloaded_file_misses_season_index_name(tmp_path):
+    # aniworld benennt nach Staffel-Index, AniLoader sucht die absolute Nummer.
+    _write(tmp_path / "One Piece (1999) [imdbid-tt0388629]" / "Season 23" / "One Piece S23E001.mkv", 2_000_000)
+    assert fm.find_downloaded_file(str(tmp_path), 23, 1156) is None
+    assert fm.find_downloaded_file(str(tmp_path), 23, 1) is not None
+
+
+def test_find_single_tmp_video_returns_only_finished_file(tmp_path):
+    video = tmp_path / "Show" / "Season 23" / "Show S23E001.mkv"
+    _write(video, 2_000_000)
+    _write(tmp_path / "Show" / "Season 23" / "Show S23E001.temp_audio.mkv", 2_000_000)
+    _write(tmp_path / "Show" / "cover.jpg", 2_000_000)
+    assert fm.find_single_tmp_video(tmp_path) == video
+
+
+def test_find_single_tmp_video_refuses_to_guess(tmp_path):
+    _write(tmp_path / "a.mkv", 2_000_000)
+    _write(tmp_path / "b.mkv", 2_000_000)
+    assert fm.find_single_tmp_video(tmp_path) is None
+    assert fm.find_single_tmp_video(tmp_path / "fehlt") is None
+
+
+def test_find_single_tmp_video_ignores_small_files(tmp_path):
+    _write(tmp_path / "a.mkv", 10)
+    assert fm.find_single_tmp_video(tmp_path) is None
+
+
+def test_list_tmp_files(tmp_path):
+    _write(tmp_path / "x" / "a.mkv", 5)
+    assert fm.list_tmp_files(tmp_path) == [("x/a.mkv", 5)]
+    assert fm.list_tmp_files(tmp_path / "fehlt") == []
