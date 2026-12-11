@@ -9,6 +9,8 @@ const INTERVAL_LOG_MINI       =  3000;  // ms – Mini-Log im Download-Tab
 const INTERVAL_LOG_FULL       =  2000;  // ms – Inkrementelles Log-Polling im Logs-Tab
 const INTERVAL_DISK           = 60000;  // ms – Speicherplatz-Anzeige
 const INTERVAL_AUTOMATION     = 30000;  // ms – Automation-Status
+const INTERVAL_ANIWORLD       = 600000; // ms – gespeicherte aniworld-Version neu laden (GitHub prüft der Server)
+const INTERVAL_ANIWORLD_UPDATE =  2000; // ms – Polling während eines aniworld-Updates
 
 // Log-Performance-Konstanten (Byte-Offset-basiert, kein Ganzdatei-Read)
 const LOG_TAIL_BYTES     = 131072; // ~128 KB neueste Log-Bytes beim Öffnen (Tail-first)
@@ -77,6 +79,7 @@ let miniLogInterval = null;
 let diskInfoInterval = null;
 let automationStatusInterval = null;
 let automationHistoryInterval = null;
+let aniworldVersionInterval = null;
 
 function stopBackgroundPolling() {
   clearInterval(statusInterval);
@@ -91,6 +94,8 @@ function stopBackgroundPolling() {
   automationStatusInterval = null;
   clearInterval(automationHistoryInterval);
   automationHistoryInterval = null;
+  clearInterval(aniworldVersionInterval);
+  aniworldVersionInterval = null;
 }
 
 function startBackgroundPolling() {
@@ -118,6 +123,11 @@ function startBackgroundPolling() {
   if (!automationStatusInterval) {
     loadAutomationStatus();
     automationStatusInterval = setInterval(loadAutomationStatus, INTERVAL_AUTOMATION);
+  }
+
+  if (!aniworldVersionInterval) {
+    loadAniworldVersion();
+    aniworldVersionInterval = setInterval(loadAniworldVersion, INTERVAL_ANIWORLD);
   }
 
   if (!automationHistoryInterval) {
@@ -1258,6 +1268,7 @@ function initSettingsPills() {
 }
 
 async function loadSettings() {
+  loadAniworldVersion();
   try {
     currentConfig = await api('/config');
     renderSettings(currentConfig);
@@ -2256,6 +2267,134 @@ document.addEventListener('DOMContentLoaded', () => {
     removeAutomationFilterItem(mode, type, title);
   });
 });
+
+// ──────────────────────── aniworld-Update ────────────────────────
+
+let _aniworldUpdatePoll = null;
+
+function _fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+async function loadAniworldVersion() {
+  try {
+    renderAniworld(await api('/aniworld/version'));
+  } catch (e) {
+    console.error('aniworld version error:', e);
+  }
+}
+
+function renderAniworld(info) {
+  if (!info) return;
+  const update = info.update || {};
+  const running = !!update.running;
+
+  // Header-Hinweis
+  const badge = $('#aniworld-update-badge');
+  if (badge) {
+    if (info.update_available && !running) {
+      badge.textContent = `⬆️ aniworld ${info.latest} verfügbar`;
+      badge.style.display = '';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+
+  const installed = $('#aw-installed');
+  if (!installed) return;
+  installed.textContent = info.installed || 'nicht gefunden';
+  $('#aw-latest').textContent = info.latest || '–';
+
+  const state = $('#aw-state');
+  if (info.latest && info.installed) {
+    state.style.display = '';
+    state.className = 'aw-pill ' + (info.update_available ? 'aw-new' : 'aw-ok');
+    state.textContent = info.update_available ? 'Update verfügbar' : 'Aktuell';
+  } else {
+    state.style.display = 'none';
+  }
+
+  const checked = $('#aw-checked');
+  if (info.check_error) {
+    checked.textContent = `Letzte Prüfung ${_fmtDateTime(info.checked_at)} fehlgeschlagen: ${info.check_error}`;
+  } else if (info.checked_at) {
+    checked.textContent = `Zuletzt geprüft: ${_fmtDateTime(info.checked_at)} (automatisch alle ${info.check_interval_hours} Std.)`;
+  } else {
+    checked.textContent = 'Noch nicht geprüft.';
+  }
+
+  const updBtn = $('#aw-update-btn');
+  updBtn.disabled = running;
+  updBtn.textContent = running ? '⏳ Aktualisiere …' : (info.update_available ? `⬆️ Auf ${info.latest} aktualisieren` : '⬆️ Aktualisieren');
+  updBtn.className = 'btn btn-sm ' + (info.update_available ? 'btn-primary' : 'btn-secondary');
+  $('#aw-check-btn').disabled = running;
+
+  const msg = $('#aw-message');
+  let text = update.message || '';
+  if (!running && info.restart_recommended) {
+    text = (text ? text + ' ' : '') + 'Neustart von AniLoader empfohlen, damit auch Suche/Titelabfrage die neue Version nutzen.';
+  }
+  msg.textContent = text;
+  msg.style.display = text ? '' : 'none';
+  msg.style.color = update.ok === false ? 'var(--danger)' : '';
+
+  const out = $('#aw-output');
+  const lines = update.output || [];
+  if (lines.length) {
+    out.textContent = lines.join('\n');
+    out.style.display = '';
+    out.scrollTop = out.scrollHeight;
+  } else {
+    out.style.display = 'none';
+  }
+
+  if (running && !_aniworldUpdatePoll) {
+    _aniworldUpdatePoll = setInterval(loadAniworldVersion, INTERVAL_ANIWORLD_UPDATE);
+  } else if (!running && _aniworldUpdatePoll) {
+    clearInterval(_aniworldUpdatePoll);
+    _aniworldUpdatePoll = null;
+  }
+}
+
+async function checkAniworldVersion() {
+  const btn = $('#aw-check-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Prüfe …'; }
+  try {
+    renderAniworld(await api('/aniworld/check', { method: 'POST' }));
+  } catch (e) {
+    console.error('aniworld check error:', e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔍 Jetzt prüfen'; }
+  }
+}
+
+async function updateAniworld() {
+  if (!confirm('aniworld jetzt aktualisieren?\nWährend des Updates können keine Downloads gestartet werden.')) return;
+  const msg = $('#aw-message');
+  try {
+    const res = await api('/aniworld/update', { method: 'POST' });
+    if (res.status !== 'ok' && msg) {
+      msg.textContent = res.message || 'Update konnte nicht gestartet werden.';
+      msg.style.color = 'var(--danger)';
+      msg.style.display = '';
+      return;
+    }
+  } catch (e) {
+    console.error('aniworld update error:', e);
+  }
+  loadAniworldVersion();
+}
+
+function openAniworldSettings() {
+  const tabBtn = $('.tab-btn[data-tab="tab-settings"]');
+  if (tabBtn && !tabBtn.classList.contains('active')) tabBtn.click();
+  setTimeout(() => {
+    $('.settings-pill[data-settings="settings-system"]')?.click();
+    $('#aniworld-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 200);
+}
 
 // Disk Info – periodisch aktualisieren (alle 60s)
 function refreshDiskInfo() {

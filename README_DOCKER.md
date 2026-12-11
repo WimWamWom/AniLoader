@@ -265,6 +265,11 @@ curl http://localhost:5050/automation/history
 
 # Speicherplatz
 curl http://localhost:5050/disk
+
+# aniworld-Bibliothek
+curl http://localhost:5050/aniworld/version          # installiert / neuester GitHub-Tag
+curl -X POST http://localhost:5050/aniworld/check    # GitHub sofort prüfen
+curl -X POST http://localhost:5050/aniworld/update   # per pip aktualisieren
 ```
 
 ### Tampermonkey
@@ -392,9 +397,27 @@ Ist das Feld in AniLoader leer, greift der Wert aus `env_file`. AniLoader gibt a
 der passenden Seite weiter; die aniworld-Library schickt ihn ausschließlich an den HTTPS-Player-Endpunkt
 (`/r`) dieser Seite.
 
-**Voraussetzung:** aniworld **≥ 5.8.0** im Container. Das Image installiert die Library beim Build aus dem
-`models`-Branch – nach dem Update also das Image neu bauen (`docker compose build --no-cache`). Ist eine ältere
-Version installiert, steht beim ersten Download mit Token eine Warnung im Log.
+**Voraussetzung:** aniworld **≥ 5.8.0** im Container. Das Image installiert beim Build die neueste Version von
+PyPI; im laufenden Container lässt sie sich unter **Einstellungen → System → aniworld-Bibliothek** aktualisieren
+(siehe [aniworld aktualisieren](#aniworld-aktualisieren)). Ist eine ältere Version installiert, steht beim ersten
+Download mit Token eine Warnung im Log.
+
+### aniworld aktualisieren
+
+AniLoader prüft alle 6 Stunden die neuesten [GitHub-Tags](https://github.com/phoenixthrush/AniWorld-Downloader/tags)
+der aniworld-Bibliothek und vergleicht sie mit der installierten Version (gespeichert in `data/aniworld_version.json`).
+Gibt es eine neuere Version, erscheint oben in der Web-UI ein Hinweis **„⬆️ aniworld X verfügbar“**.
+
+Unter **Einstellungen → System → aniworld-Bibliothek** stehen installierte und neueste Version sowie zwei Knöpfe:
+
+- **Jetzt prüfen** – GitHub sofort abfragen.
+- **Aktualisieren** – installiert die neueste Version von PyPI per `pip` im laufenden Container (kein Neustart nötig).
+  Während des Updates startet kein Download; geplante Automation-Läufe warten.
+
+Downloads nutzen die neue Version sofort. Suche und Titelabfrage laden die Bibliothek nur beim Start –
+für sie `docker restart aniloader` (das Update bleibt dabei erhalten). Wird der Container **neu erstellt**
+(`docker compose up --build`, neues Image, Unraid-Update), gilt wieder die Version aus dem Image.
+Ein frischer Build holt automatisch die neueste Version: `docker compose build --no-cache`.
 
 **Token ungültig?** Meldet das Log „did not return a hoster for the saved login“, nimmt die Seite den Token
 nicht mehr an: neu anmelden, neuen Wert eintragen.

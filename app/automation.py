@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from croniter import croniter
 
-from . import downloader, scraper
+from . import aniworld_updater, downloader, scraper
 from .config import get_data_folder, load_config
 from .logger import log
 
@@ -219,7 +219,8 @@ class AutomationManager:
     def _execute_mode(self, mode: str, source: str, run_id: str) -> None:
         try:
             self._set_run_status(mode, "waiting")
-            while downloader.is_running() and not self._stop_event.is_set():
+            # Auch auf ein laufendes aniworld-Update warten
+            while (downloader.is_running() or aniworld_updater.is_updating()) and not self._stop_event.is_set():
                 time.sleep(2)
 
             if self._stop_event.is_set():

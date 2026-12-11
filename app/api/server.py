@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..automation import start_scheduler, stop_scheduler
+from ..aniworld_updater import clear_restart_hint, start_checker, stop_checker
 from ..config import get_data_folder, load_config
 from ..database import init_db, import_aniloader_txt, refresh_titles
 from ..file_manager import ensure_aniloader_txt
@@ -87,6 +88,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         log(f"[SERVER-ERROR] Automation-Scheduler Start fehlgeschlagen: {e}")
 
+    # aniworld-Versionsprüfung (GitHub-Tags) im Hintergrund
+    try:
+        clear_restart_hint()
+        start_checker()
+    except Exception as e:
+        log(f"[SERVER-ERROR] aniworld-Versionsprüfung Start fehlgeschlagen: {e}")
+
     yield
 
     # Automation Scheduler stoppen
@@ -94,6 +102,8 @@ async def lifespan(app: FastAPI):
         stop_scheduler()
     except Exception as e:
         log(f"[SERVER-ERROR] Automation-Scheduler Stop fehlgeschlagen: {e}")
+
+    stop_checker()
 
     # Bereinigungs-Thread stoppen – sonst bleibt er bis zum Prozessende liegen
     try:

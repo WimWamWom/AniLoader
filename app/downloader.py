@@ -1554,6 +1554,11 @@ def start_download(mode: str = "default") -> bool:
         log("[WARN] Download läuft bereits")
         return False
 
+    from .aniworld_updater import is_updating
+    if is_updating():
+        log("[WARN] aniworld wird gerade aktualisiert – Download nicht gestartet")
+        return False
+
     if mode not in MODE_RUNNERS:
         log(f"[ERROR] Ungültiger Modus: {mode}")
         return False

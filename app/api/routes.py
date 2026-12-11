@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .. import database as db
+from .. import aniworld_updater
 from .. import automation, domains, downloader, scraper
 from ..config import (
     ACCOUNT_TOKEN_SETTINGS,
@@ -178,6 +179,30 @@ async def stop_download():
         status_code=400,
         content={"status": "error", "message": "Kein Download aktiv"},
     )
+
+
+# ──────────────────────── aniworld-Bibliothek ────────────────────────
+
+
+@router.get("/aniworld/version")
+async def get_aniworld_version():
+    """Installierte und neueste aniworld-Version (gespeichertes Prüfergebnis)."""
+    return aniworld_updater.get_info()
+
+
+@router.post("/aniworld/check")
+def check_aniworld_version():
+    """Fragt sofort den neuesten GitHub-Tag ab (sync → läuft im Threadpool)."""
+    return aniworld_updater.check_now()
+
+
+@router.post("/aniworld/update")
+async def update_aniworld():
+    """Aktualisiert aniworld per pip im Hintergrund."""
+    ok, message = aniworld_updater.start_update()
+    if ok:
+        return {"status": "ok", "message": message}
+    return JSONResponse(status_code=409, content={"status": "error", "message": message})
 
 
 # ──────────────────────── Datenbank ────────────────────────

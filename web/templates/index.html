@@ -18,6 +18,8 @@
   <h1>AniLoader</h1>
   <span id="status-badge" class="status-badge badge-idle">idle</span>
   <span id="disk-info"></span>
+  <button type="button" id="aniworld-update-badge" class="update-badge" style="display:none;"
+          onclick="openAniworldSettings()" title="Neue aniworld-Version verfügbar"></button>
   <div id="download-progress-bar" class="download-progress-bar"></div>
 </header>
 
@@ -765,6 +767,39 @@
         <input type="number" id="cfg-min-free" min="0" step="0.5" value="2.0">
       </div>
       <span class="setting-hint">Downloads werden pausiert, wenn weniger als dieser Speicherplatz frei ist.</span>
+    </div>
+
+    <div class="card" id="aniworld-card">
+      <div class="card-head">
+        <h3>📦 aniworld-Bibliothek</h3>
+        <p class="card-desc">Download-Bibliothek im laufenden Betrieb aktualisieren</p>
+      </div>
+      <div class="setting-row">
+        <label>Installiert</label>
+        <span class="aw-version" id="aw-installed">–</span>
+      </div>
+      <div class="setting-row">
+        <label>Neueste Version (GitHub)</label>
+        <span class="aw-version" id="aw-latest">–</span>
+        <span class="aw-pill" id="aw-state" style="display:none;"></span>
+      </div>
+      <span class="setting-hint" id="aw-checked">Noch nicht geprüft.</span>
+      <div class="setting-row">
+        <label></label>
+        <div class="aw-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="aw-check-btn" onclick="checkAniworldVersion()">🔍 Jetzt prüfen</button>
+          <button type="button" class="btn btn-primary btn-sm" id="aw-update-btn" onclick="updateAniworld()">⬆️ Aktualisieren</button>
+        </div>
+      </div>
+      <span class="setting-hint" id="aw-message" style="display:none;"></span>
+      <pre class="aw-output" id="aw-output" style="display:none;"></pre>
+      <span class="setting-hint">
+        Die Prüfung läuft automatisch alle paar Stunden gegen die Tags von
+        <a href="https://github.com/phoenixthrush/AniWorld-Downloader/tags" target="_blank" rel="noopener">AniWorld-Downloader</a>.
+        Das Update installiert die neueste Version von PyPI per <code>pip</code>. Downloads nutzen sie sofort,
+        Suche und Titelabfrage erst nach einem Neustart von AniLoader (<code>docker restart aniloader</code>).
+        Wird der Container neu erstellt (Image-Update, <code>docker compose up --build</code>), gilt wieder die Version aus dem Image.
+      </span>
     </div>
 
     <div class="card">
