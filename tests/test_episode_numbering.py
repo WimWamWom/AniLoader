@@ -169,3 +169,52 @@ def test_cleanup_same_number_without_tag_or_title(tmp_path, monkeypatch):
     duplicates, renames = script.plan_season(season)
     assert [(k, d) for k, d, _w in duplicates] == [(good, raw)]
     assert other.exists() and renames == []
+
+
+def test_cleanup_title_match_inside_season_count_is_not_a_duplicate(tmp_path, monkeypatch):
+    # JoJo: "D'Arby, der Spieler, Teil 1" als S02E034 und S02E040 – beide innerhalb 1..48
+    script = _load_cleanup_script()
+    monkeypatch.setattr(script, "read_episode_source_url", lambda p: None)
+    season = tmp_path / "JoJo" / "Season 02"
+    for n in range(1, 49):
+        title = "D'Arby, der Spieler, Teil 1" if n in (34, 40) else f"Folge {n}"
+        _write(season / f"S02E{n:03d} - {title}.mkv")
+    duplicates, renames = script.plan_season(season)
+    assert duplicates == [] and renames == []
+
+
+def test_cleanup_title_match_in_film_folder_is_not_a_duplicate(tmp_path, monkeypatch):
+    script = _load_cleanup_script()
+    monkeypatch.setattr(script, "read_episode_source_url", lambda p: None)
+    season = tmp_path / "Girls und Panzer" / "Season 00"
+    for n in range(11, 15):
+        _write(season / f"S00E{n:03d} - Girls und Panzer Das Finale.mkv")
+    assert script.plan_season(season) == ([], [])
+
+
+def test_cleanup_title_match_with_absolute_number_is_a_duplicate(tmp_path, monkeypatch):
+    # Naruto Shippuden Staffel 2: 1..21 (Staffelzählung) und 33 (absolut) mit gleichem Titel
+    script = _load_cleanup_script()
+    monkeypatch.setattr(script, "read_episode_source_url", lambda p: None)
+    season = tmp_path / "Naruto" / "Season 02"
+    for n in range(2, 22):
+        _write(season / f"S02E{n:03d} - Folge {n}.mkv")
+    keep = _write(season / "S02E001 - Eine Mission.mkv")
+    dupe = _write(season / "S02E033 - Eine Mission.mkv")
+    duplicates, renames = script.plan_season(season)
+    assert [(k, d) for k, d, _w in duplicates] == [(keep, dupe)] and renames == []
+
+
+def test_cleanup_renames_placeholder_title_to_real_title(tmp_path, monkeypatch):
+    # One Piece S23: behaltene "S23E021 - Episode 21 [Sub]", Dublette mit echtem Titel
+    script = _load_cleanup_script()
+    season = tmp_path / "One Piece" / "Season 23"
+    keep = _write(season / "S23E021 - Episode 21 [Sub].mkv")
+    dupe = _write(season / "S23E1176 - The Threat of the Arrow-Arrow Fruit [Episode 1176] [Sub].mkv")
+    tags = {dupe.name: "https://aniworld.to/anime/one-piece/staffel-23/episode-21"}
+    monkeypatch.setattr(script, "read_episode_source_url", lambda p: tags.get(p.name))
+    duplicates, renames = script.plan_season(season)
+    assert [(k, d) for k, d, _w in duplicates] == [(keep, dupe)]
+    assert [(o, n.name) for o, n, _w in renames] == [
+        (keep, "S23E021 - The Threat of the Arrow-Arrow Fruit [Episode 1176] [Sub].mkv")
+    ]

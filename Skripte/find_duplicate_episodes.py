@@ -44,15 +44,18 @@ for _root in (Path(__file__).resolve().parent.parent, Path(__file__).resolve().p
         break
 
 from app.file_manager import (  # noqa: E402
+    LANGUAGE_FILE_SUFFIX,
     VIDEO_EXTENSIONS,
     _file_episode_number,
     _file_title_part,
     detect_file_language,
+    get_language_suffix,
     read_episode_source_url,
     season_index_from_url,
 )
 
 QUARANTINE = "_Duplikate"
+LANGUAGE_SUFFIXES = sorted(LANGUAGE_FILE_SUFFIX.values(), key=len, reverse=True)
 MIN_SIZE = 1_000_000
 
 
@@ -97,6 +100,52 @@ def _keep_rank(path: Path, number: int, title: str, index: int):
     )
 
 
+_RE_PLACEHOLDER = re.compile(r"^(?:jp )?episode \d+$")
+_SEASON_GAP = 3  # so viele fehlende Folgen in Folge gelten noch als dieselbe Staffelzählung
+
+
+def _is_placeholder(title: str) -> bool:
+    """Kein echter Titel: leer oder nur "Episode 21" / "[Episode 21]"."""
+    return not title or bool(_RE_PLACEHOLDER.match(title))
+
+
+def _raw_title(stem: str) -> str:
+    """Titel im Originalwortlaut ("S02E001 - Titel [Sub]" → "Titel")."""
+    m = _RE_CODE.search(stem)
+    rest = stem[m.end():] if m else ""
+    for suffix in LANGUAGE_SUFFIXES:
+        if suffix and rest.rstrip().endswith(suffix):
+            rest = rest.rstrip()[: -len(suffix)]
+            break
+    return rest.strip().lstrip("-").strip()
+
+
+def _season_end(numbers) -> int:
+    """
+    Letzte Nummer der Staffelzählung im Ordner: zusammenhängender Block ab der
+    kleinsten Nummer (kleine Lücken erlaubt). Alles darüber kann eine absolute
+    Nummer sein (Naruto Shippuden Staffel 2: 1–21 und 33–53 → 21).
+    """
+    ordered = sorted(set(numbers))
+    if not ordered:
+        return 0
+    end = ordered[0]
+    for n in ordered[1:]:
+        if n - end > _SEASON_GAP + 1:
+            break
+        end = n
+    return end
+
+
+def _schema_name(path: Path, season_dir: Path, index: int, title: str) -> Path:
+    """"SxxEyyy - Titel [Suffix].ext" mit Staffel aus dem bisherigen Namen."""
+    m = _RE_CODE.search(path.stem)
+    season = m.group(1) if m else season_dir.name.split()[-1]
+    suffix = get_language_suffix(detect_file_language(path))
+    name = f"S{season}E{index:03d}" + (f" - {title}" if title else "") + (f" {suffix}" if suffix else "")
+    return path.with_name(name + path.suffix)
+
+
 def plan_season(season_dir: Path, use_tags: bool = True):
     """
     Liefert (dubletten, umbenennungen) für einen Season-Ordner:
@@ -112,6 +161,8 @@ def plan_season(season_dir: Path, use_tags: bool = True):
         groups[detect_file_language(f)].append((f, number, _file_title_part(f.stem), source_index))
 
     duplicates, renames = [], []
+    is_film_dir = season_dir.name in ("Filme", "Season 00")
+    season_end = _season_end(e[1] for entries in groups.values() for e in entries)
     for entries in groups.values():
         info = {e[0]: e for e in entries}
         parent = {f: f for f in info}
@@ -149,10 +200,18 @@ def plan_season(season_dir: Path, use_tags: bool = True):
             if len(files) > 1 and len(tags) <= 1:
                 for other in files[1:]:
                     union(files[0], other, "gleiche Nummer")
-        for files in by_title.values():
+        # Titelvergleich nur, wenn eine Datei eine Nummer AUSSERHALB der
+        # Staffelzählung trägt (echte absolute Dublette möglich). Sonst sind es
+        # verschiedene Folgen mit gleichem Titel (Teil 1/2, Filme, Rückblicke).
+        for title, files in by_title.items():
             numbers = {info[f][1] for f in files}
             tags = {info[f][3] for f in files} - {None}
-            if len(files) > 1 and len(numbers) > 1 and len(tags) <= 1:
+            if (
+                not is_film_dir
+                and not _is_placeholder(title)
+                and len(files) > 1 and len(numbers) > 1 and len(tags) <= 1
+                and min(numbers) <= season_end < max(numbers)
+            ):
                 for other in files[1:]:
                     union(files[0], other, "gleicher Episodentitel")
 
@@ -168,6 +227,17 @@ def plan_season(season_dir: Path, use_tags: bool = True):
             for f in members:
                 if f != keep:
                     duplicates.append((keep, f, why))
+            # Behaltene Datei hat nur einen Platzhaltertitel ("Episode 21"),
+            # eine Dublette den echten → behaltene auf den echten Titel umbenennen
+            if _is_placeholder(info[keep][2]):
+                real = next(
+                    (_raw_title(f.stem) for f in members
+                     if f != keep and not _is_placeholder(info[f][2])),
+                    None,
+                )
+                if real:
+                    renames.append((keep, _schema_name(keep, season_dir, index, real), "echter Titel aus Dublette"))
+                    continue
             if info[keep][1] != index:
                 renames.append((keep, _with_number(keep, index), why))
     return duplicates, renames
