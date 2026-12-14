@@ -209,7 +209,7 @@ python ./find_duplicate_episodes.py /app/Anime --ausfuehren --quarantaene   # Du
 
 ## Hinweise
 
-- `find_duplicate_episodes.py` ändert ohne `--ausfuehren` nichts, sondern zeigt nur an. Mit `--ausfuehren` werden Dubletten **endgültig gelöscht** (mit `--quarantaene` stattdessen nach `_Duplikate/` verschoben) und absolut nummerierte Dateien auf den Staffel-Index umbenannt. Behalten wird immer die Datei mit Nummerierung pro Staffel ab 1. Erkannt wird über den Quell-Tag, den aniworld in neue Dateien schreibt (braucht `ffprobe`), und über gleiche Episodentitel im Dateinamen. Der Ordner `Skripte/` ist nicht im Docker-Image; im Container so: `docker cp Skripte/find_duplicate_episodes.py aniloader:/app/` und dann `docker exec -it aniloader python /app/find_duplicate_episodes.py /app/Anime`.
+- `find_duplicate_episodes.py` ändert ohne `--ausfuehren` nichts, sondern zeigt nur an. Mit `--ausfuehren` werden Dubletten **endgültig gelöscht** (mit `--quarantaene` stattdessen nach `_Duplikate/` verschoben) und absolut nummerierte Dateien auf den Staffel-Index umbenannt. Behalten wird immer die Datei mit Nummerierung pro Staffel ab 1. Erkannt wird über den Quell-Tag, den aniworld in neue Dateien schreibt (braucht `ffprobe`), und über gleiche Episodentitel im Dateinamen. Im Docker-Image liegt `Skripte/` unter `/app/Skripte/`: `docker exec -it aniloader python /app/Skripte/find_duplicate_episodes.py /app/Anime` (Probelauf), danach mit `--ausfuehren`.
 
 - Für die API-basierten Skripte muss AniLoader laufen und erreichbar sein.
 - Discord-Benachrichtigungen werden nur gesendet, wenn Episoden gefunden wurden.

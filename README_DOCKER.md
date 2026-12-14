@@ -563,7 +563,14 @@ Serien-Filme/                 # serienstream.to Filme (serien_separate_movies: t
 
 **Datei-Benennung:**
 - **Serien:** `S01E001 - Titel.mkv`, `S01E002 - Titel [Sub].mkv`
-- **Nummer:** pro Staffel ab 1 (Naruto Shippuden Staffel 2 Folge 1 = `S02E001`), **Titel** von der Webseite. AniLoader startet die aniworld-CLI mit `ANIWORLD_SEASON_EPISODE_NUMBERS=1`, weil sie ab v5.8 sonst absolut zählt (`S02E033`). So benannte Dateien werden trotzdem als vorhanden erkannt (Quell-Tag in der Datei, Titel im Dateinamen) und nicht doppelt geladen. Umstellen/Aufräumen: `Skripte/find_duplicate_episodes.py`.
+- **Nummer:** pro Staffel ab 1 (Naruto Shippuden Staffel 2 Folge 1 = `S02E001`), **Titel** von der Webseite. AniLoader startet die aniworld-CLI mit `ANIWORLD_SEASON_EPISODE_NUMBERS=1`, weil sie ab v5.8 sonst absolut zählt (`S02E033`). So benannte Dateien werden trotzdem als vorhanden erkannt (Quell-Tag in der Datei, Titel im Dateinamen) und nicht doppelt geladen. Umstellen/Aufräumen: `Skripte/find_duplicate_episodes.py`, im Container unter `/app/Skripte/`:
+
+```bash
+# Probelauf (ändert nichts)
+docker exec -it aniloader python /app/Skripte/find_duplicate_episodes.py /app/Anime
+# Dubletten löschen und absolut nummerierte Dateien umbenennen
+docker exec -it aniloader python /app/Skripte/find_duplicate_episodes.py /app/Anime --ausfuehren
+```
 - **Filme (Lokal):** `Filme/Film01 - Titel.mkv` – Standard, unabhängig von Jellyfin
 - **Filme (Jellyfin):** `Season 00/S00E001 - Titel.mkv` – Jellyfin erkennt Season 00 als "Specials"
 - **Suffixe:** `""` (German Dub), `[Sub]` (German Sub), `[English Dub]`, `[English Sub]`

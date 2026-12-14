@@ -69,6 +69,8 @@ RUN patchright install-deps chromium
 COPY main.py .
 COPY app/ ./app/
 COPY web/ ./web/
+# Wartungs-Skripte (z. B. Skripte/find_duplicate_episodes.py) – Aufruf per docker exec
+COPY Skripte/ ./Skripte/
 COPY entrypoint.sh .
 RUN chmod +x entrypoint.sh
 
