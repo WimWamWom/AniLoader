@@ -24,6 +24,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 | Titel gegen Ordnername prüfen | `folder_name_check.py` | Findet DB-Einträge, bei denen `title` und `folder_name` nicht zusammenpassen |
 | [Sub]-Inkonsistenzen analysieren | `find_sub_db_inconsistencies.sh` | Findet lokal vorhandene [Sub]-Dateien, die nicht mehr in `fehlende_deutsch_folgen` stehen |
 | [Sub]-Inkonsistenzen in DB eintragen | `fix_sub_db_inconsistencies.py` | Trägt die vom Bash-Skript gefundenen Inkonsistenzen in die DB ein |
+| Auf Nummerierung pro Staffel umstellen, Dubletten löschen | `find_duplicate_episodes.py` | Löscht Folgen, die zusätzlich unter absoluter Nummer (`S02E033`) liegen, und benennt absolut nummerierte Einzeldateien auf den Staffel-Index (`S02E001`) um |
 
 ## Detailliert pro Skript
 
@@ -201,9 +202,14 @@ python ./folder_name_check.py
 python ./folder_name_check.py --include-deleted
 python ./fix_sub_db_inconsistencies.py data/sub_db_inconsistencies_20260429_095126.txt
 python ./fix_sub_db_inconsistencies.py data/sub_db_inconsistencies_20260429_095126.txt --dry-run
+python ./find_duplicate_episodes.py /app/Anime                              # nur anzeigen
+python ./find_duplicate_episodes.py /app/Anime --ausfuehren                 # löschen + umbenennen
+python ./find_duplicate_episodes.py /app/Anime --ausfuehren --quarantaene   # Dubletten nach _Duplikate/ statt löschen
 ```
 
 ## Hinweise
+
+- `find_duplicate_episodes.py` ändert ohne `--ausfuehren` nichts, sondern zeigt nur an. Mit `--ausfuehren` werden Dubletten **endgültig gelöscht** (mit `--quarantaene` stattdessen nach `_Duplikate/` verschoben) und absolut nummerierte Dateien auf den Staffel-Index umbenannt. Behalten wird immer die Datei mit Nummerierung pro Staffel ab 1. Erkannt wird über den Quell-Tag, den aniworld in neue Dateien schreibt (braucht `ffprobe`), und über gleiche Episodentitel im Dateinamen. Der Ordner `Skripte/` ist nicht im Docker-Image; im Container so: `docker cp Skripte/find_duplicate_episodes.py aniloader:/app/` und dann `docker exec -it aniloader python /app/find_duplicate_episodes.py /app/Anime`.
 
 - Für die API-basierten Skripte muss AniLoader laufen und erreichbar sein.
 - Discord-Benachrichtigungen werden nur gesendet, wenn Episoden gefunden wurden.

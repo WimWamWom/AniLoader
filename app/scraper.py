@@ -284,8 +284,10 @@ def get_episodes_for_season(base_url: str, season: int) -> List[Dict]:
     get_episode_languages/is_episode_available (je 1 Fetch).
 
     Returns:
-        Liste von Dicts: {"episode": int, "title_de": str, "title_en": str,
-                          "url": str, "languages": []}
+        Liste von Dicts: {"episode": int, "episode_abs": Optional[int],
+                          "title_de": str, "title_en": str, "url": str,
+                          "languages": []}
+        "episode" ist IMMER die Nummer innerhalb der Staffel (ab 1).
     """
     base = base_url if (is_aniworld(base_url) or is_sto(base_url)) else get_base_url(base_url)
 
@@ -300,11 +302,22 @@ def get_episodes_for_season(base_url: str, season: int) -> List[Dict]:
             episodes = season_obj.episodes  # 1 Fetch; Nr.+Titel kommen von der Staffelseite
             result: List[Dict] = []
             for ep in episodes:
-                num = ep.episode_number
+                # Nummerierung pro Staffel ab 1 (= Index aus der URL ".../episode-N").
+                # Die aniworld-Library zählt seit v5.8 absolut ("Episode 33" im
+                # englischen Titel); diese Nummer wird nur noch zum Wiedererkennen
+                # so benannter Dateien mitgeführt ("episode_abs").
+                num = _num_from_url(ep.url)
                 if num is None:
-                    num = _num_from_url(ep.url)
+                    num = getattr(ep, "season_episode_number", None)
+                if num is None:
+                    num = ep.episode_number
+                try:
+                    absolute = ep.episode_number
+                except Exception:
+                    absolute = None
                 result.append({
                     "episode": int(num) if num is not None else 0,
+                    "episode_abs": int(absolute) if absolute is not None else None,
                     "title_de": _clean_text(ep.title_de),
                     "title_en": _clean_text(ep.title_en),
                     # Immer kanonische Form speichern/vergleichen (auch wenn die

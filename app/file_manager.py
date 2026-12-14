@@ -9,8 +9,11 @@ import html
 import os
 import re
 import shutil
+import subprocess
+from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from .config import get_download_path
 from .logger import debug, log
@@ -46,13 +49,13 @@ VIDEO_EXTENSIONS = (".mkv", ".mp4")
 
 # Erkennt einen Episoden-/Filmcode irgendwo im Dateinamen: S01E001, S00E01, Film01 …
 # Dient als Sicherheitsnetz beim Löschen: Dateien ohne Episodencode werden nie angefasst.
-_RE_ANY_EPISODE_CODE = re.compile(r"(?:^|[^A-Za-z0-9])(?:S\d{2,3}E\d{2,3}|Film\d{2,3})(?![0-9])")
+_RE_ANY_EPISODE_CODE = re.compile(r"(?:^|[^A-Za-z0-9])(?:S\d{2,3}E\d{2,4}|Film\d{2,3})(?![0-9])")
 
 # Wie oben, aber mit benannten Gruppen: erlaubt das Zusammenfassen aller
 # Sprachversionen DERSELBEN Episode, unabhaengig von Zero-Padding und
 # Benennungsmodus (Film01 und S00E01 meinen denselben Film).
 _RE_EPISODE_CODE_PARTS = re.compile(
-    r"(?:^|[^A-Za-z0-9])(?:S(?P<season>\d{2,3})E(?P<episode>\d{2,3})|Film(?P<film>\d{2,3}))(?![0-9])"
+    r"(?:^|[^A-Za-z0-9])(?:S(?P<season>\d{2,3})E(?P<episode>\d{2,4})|Film(?P<film>\d{2,3}))(?![0-9])"
 )
 
 
@@ -152,6 +155,197 @@ def _name_matches_episode(name: str, codes: list[str]) -> bool:
                 return True
             idx = upper.find(code_upper, idx + 1)
     return False
+
+
+# ──────────────────────── Staffel-Index und absolute Nummer ────────────────────────
+#
+# AniLoader nummeriert pro Staffel ab 1 (= Index aus der URL ".../staffel-2/episode-1"
+# → S02E001). Die aniworld-Library zählt seit v5.8 dagegen absolut nach der
+# Markierung im englischen Titel ("Episode 33" → S02E033), sofern nicht
+# ANIWORLD_SEASON_EPISODE_NUMBERS=1 gesetzt ist. Dateien in dieser Form gibt es
+# deshalb bereits. Sie müssen als "vorhanden" gelten, sonst wird doppelt geladen.
+# Überschneiden sich beide Nummernkreise innerhalb einer Staffel (Index einer
+# Folge = absolute Nummer einer anderen), entscheidet in dieser Reihenfolge:
+#   1. die Quell-URL, die aniworld in die Datei schreibt (Tag comment=aniworld_episode_url=…),
+#   2. der Episodentitel im Dateinamen ("S02E001 - Titel.mkv"),
+#   3. sonst der Staffel-Index (AniLoaders Zählweise).
+
+_SOURCE_TAG_PREFIX = "aniworld_episode_url="
+_RE_EPISODE_URL = re.compile(r"/([^/]+)/staffel-(\d+)/episode-(\d+)", re.IGNORECASE)
+_RE_FILM_URL = re.compile(r"/([^/]+)/filme/film-(\d+)", re.IGNORECASE)
+
+
+def season_index_from_url(episode_url: Optional[str]) -> Optional[int]:
+    """Index der Folge innerhalb der Staffel laut URL (…/episode-N), sonst None."""
+    text = str(episode_url or "")
+    m = _RE_EPISODE_URL.search(text) or _RE_FILM_URL.search(text)
+    return int(m.groups()[-1]) if m else None
+
+
+def _episode_url_key(episode_url: Optional[str]):
+    """Domain-unabhängiger Schlüssel einer Episoden-URL: (slug, staffel, index)."""
+    text = str(episode_url or "")
+    m = _RE_EPISODE_URL.search(text)
+    if m:
+        return m.group(1).lower(), int(m.group(2)), int(m.group(3))
+    m = _RE_FILM_URL.search(text)
+    if m:
+        return m.group(1).lower(), 0, int(m.group(2))
+    return None
+
+
+def episode_file_numbers(
+    episode: int,
+    episode_url: Optional[str] = None,
+    absolute: Optional[int] = None,
+) -> List[int]:
+    """Alle Nummern, unter denen eine Folge gespeichert sein kann (Staffel-Index zuerst)."""
+    numbers = [int(episode)]
+    for extra in (season_index_from_url(episode_url), absolute):
+        if extra is not None and int(extra) > 0 and int(extra) not in numbers:
+            numbers.append(int(extra))
+    return numbers
+
+
+def _file_episode_number(stem: str) -> Optional[int]:
+    """Episoden-/Filmnummer aus einem Dateinamen (S02E033 → 33, Film02 → 2)."""
+    match = _RE_EPISODE_CODE_PARTS.search(str(stem))
+    if not match:
+        return None
+    return int(match.group("film") or match.group("episode"))
+
+
+def _file_title_part(stem: str) -> str:
+    """Titelteil hinter dem Episodencode ("S02E001 - Titel [Sub]" → "titel")."""
+    match = _RE_EPISODE_CODE_PARTS.search(str(stem))
+    rest = stem[match.end():] if match else ""
+    for suffix, _language in _SUFFIX_LOOKUP:
+        if rest.rstrip().endswith(suffix):
+            rest = rest.rstrip()[: -len(suffix)]
+            break
+    return _normalize_title(rest.lstrip(" -_."))
+
+
+def _ffprobe_binary() -> Optional[str]:
+    return shutil.which("ffprobe")
+
+
+@lru_cache(maxsize=4096)
+def _read_source_tag(path: str, size: int, mtime_ns: int) -> Optional[str]:
+    binary = _ffprobe_binary()
+    if not binary:
+        return None
+    try:
+        proc = subprocess.run(
+            [binary, "-v", "error", "-show_entries", "format_tags=comment",
+             "-of", "default=noprint_wrappers=1:nokey=1", path],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        debug(f"[FILES] ffprobe fehlgeschlagen für {path}: {e}")
+        return None
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if line.startswith(_SOURCE_TAG_PREFIX):
+            return line[len(_SOURCE_TAG_PREFIX):]
+    return None
+
+
+def read_episode_source_url(path: Path) -> Optional[str]:
+    """
+    Quell-URL, die aniworld beim Download in die Datei schreibt, oder None.
+
+    None heißt: kein Tag (ältere Datei), ffprobe fehlt oder Datei unlesbar.
+    Das Ergebnis wird pro (Pfad, Größe, Änderungszeit) zwischengespeichert.
+    """
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return _read_source_tag(str(path), st.st_size, st.st_mtime_ns)
+
+
+def last_episode_as_index(episodes: List[Dict], last_episode: int) -> int:
+    """
+    Gespeicherte "letzte Folge" als Staffel-Index.
+
+    Läufe mit aniworld v5.8 (vor der Umstellung auf Zählung pro Staffel) haben
+    die absolute Nummer gespeichert (z. B. 52 statt 20). Gehört der Wert als
+    absolute Nummer zu einer Folge, wird deren Index genommen – im Zweifel der
+    kleinere Wert: dann wird eher eine Folge zu viel geprüft (vorhandene Dateien
+    werden ohnehin übersprungen) als eine neue übersehen.
+    """
+    candidates = [last_episode]
+    for ep in episodes or []:
+        if ep.get("episode_abs") == last_episode and ep.get("episode") is not None:
+            candidates.append(int(ep["episode"]))
+    return min(candidates)
+
+
+class SeasonNumbering:
+    """
+    Ordnet Dateinummern einer Staffel eindeutig einer Folge zu.
+
+    Erwartet die Episodenliste aus scraper.get_episodes_for_season
+    (Dicts mit "episode", "url" und optional "title_de"/"title_en").
+    """
+
+    def __init__(self, episodes: Iterable[Dict]):
+        self.episodes: List[Dict] = [e for e in (episodes or []) if e.get("url")]
+        self._owners: Dict[int, List[Dict]] = defaultdict(list)
+        for ep in self.episodes:
+            for number in episode_file_numbers(
+                ep.get("episode", 0), ep.get("url"), ep.get("episode_abs")
+            ):
+                self._owners[number].append(ep)
+
+    def entry_for(self, episode_url: Optional[str]) -> Optional[Dict]:
+        for ep in self.episodes:
+            if _same_episode_url(ep["url"], episode_url):
+                return ep
+        return None
+
+    def candidates(self, number: int) -> List[Dict]:
+        return self._owners.get(number, [])
+
+    def is_ambiguous(self, number: int) -> bool:
+        return len({_episode_url_key(e["url"]) for e in self.candidates(number)}) > 1
+
+    def owner_of(self, path: Path, number: int) -> Optional[str]:
+        """URL der Folge, zu der eine Datei mit dieser Nummer gehört (oder None)."""
+        candidates = self.candidates(number)
+        if not candidates:
+            return None
+        if not self.is_ambiguous(number):
+            return candidates[0]["url"]
+
+        # 1. Quell-Tag in der Datei
+        source_key = _episode_url_key(read_episode_source_url(path))
+        if source_key is not None:
+            for ep in candidates:
+                if _episode_url_key(ep["url"]) == source_key:
+                    return ep["url"]
+            return None
+
+        # 2. Episodentitel im Dateinamen
+        title = _file_title_part(Path(path).stem)
+        if title:
+            by_title = [
+                ep for ep in candidates
+                if title in {_normalize_title(ep.get("title_de") or ""),
+                             _normalize_title(ep.get("title_en") or "")} - {""}
+            ]
+            if len(by_title) == 1:
+                return by_title[0]["url"]
+
+        # 3. Staffel-Index (AniLoaders Zählweise, auch alle älteren Dateien)
+        for ep in candidates:
+            if season_index_from_url(ep["url"]) == number or (
+                season_index_from_url(ep["url"]) is None and ep.get("episode") == number
+            ):
+                debug(f"[FILES] {Path(path).name}: Nummer {number} mehrdeutig – nehme Staffel-Index an")
+                return ep["url"]
+        return None
 
 
 def _set_hidden_on_windows(path: Path) -> None:
@@ -349,6 +543,8 @@ def find_episode_files(
     title_hint: Optional[str] = None,
     language: Optional[str] = None,
     min_size_bytes: int = 1_000_000,
+    episode_url: Optional[str] = None,
+    season_episodes: Optional[Iterable[Dict]] = None,
 ) -> list[Path]:
     """
     Listet alle vorhandenen Dateien einer Episode – optional nur einer Sprache.
@@ -361,12 +557,25 @@ def find_episode_files(
 
     Muster: S01E001 / Film01 / S00E001 (CLI-Original) / S00E01 (Jellyfin-Final)
 
+    Nummern: gesucht wird unter dem Staffel-Index (S02E001) UND – wenn die
+    Staffelliste sie kennt – unter der absoluten Nummer der aniworld-Library
+    (S02E033). Überschneidungen beider Zählweisen löst SeasonNumbering auf.
+
     Args:
         language: Wenn gesetzt, werden nur Dateien dieser Sprache zurückgegeben
                   (Zuordnung über das Suffix im Dateinamen).
+        episode_url: URL der Folge (liefert den Staffel-Index).
+        season_episodes: Episodenliste der Staffel (scraper.get_episodes_for_season).
     """
     base_path = Path(get_download_path(cfg, url, season == 0))
-    codes = _episode_code_candidates(season, episode)
+    numbering = SeasonNumbering(season_episodes) if season_episodes else None
+    entry = numbering.entry_for(episode_url) if (numbering and episode_url) else None
+    if entry is None:
+        numbering = None
+    numbers = episode_file_numbers(
+        episode, episode_url, entry.get("episode_abs") if entry else None
+    )
+    codes = [code for n in numbers for code in _episode_code_candidates(season, n)]
 
     # Mögliche Suchpfade bestimmen (inkl. imdbid-Fallback bei geändertem Jahr im Ordnernamen)
     series_dirs = _resolve_series_dirs(base_path, folder_name=folder_name, title_hint=title_hint)
@@ -386,6 +595,8 @@ def find_episode_files(
             if not f.is_file() or f.suffix.lower() not in VIDEO_EXTENSIONS:
                 continue
             if not _name_matches_episode(f.stem, codes):
+                continue
+            if not _file_belongs_to_episode(f, episode, episode_url, numbering):
                 continue
             try:
                 if f.stat().st_size < min_size_bytes:
@@ -408,9 +619,12 @@ def episode_already_downloaded(
     episode: int,
     title_hint: Optional[str] = None,
     language: Optional[str] = None,
+    episode_url: Optional[str] = None,
+    season_episodes: Optional[Iterable[Dict]] = None,
 ) -> Optional[Path]:
     """
-    Prüft ob eine Episode bereits heruntergeladen wurde.
+    Prüft ob eine Episode bereits heruntergeladen wurde – unter neuer UND alter
+    Nummer (siehe find_episode_files).
 
     Args:
         language: Wenn gesetzt, gilt die Episode nur dann als vorhanden, wenn
@@ -422,8 +636,37 @@ def episode_already_downloaded(
     matches = find_episode_files(
         cfg, url, folder_name, season, episode,
         title_hint=title_hint, language=language,
+        episode_url=episode_url, season_episodes=season_episodes,
     )
     return matches[0] if matches else None
+
+
+def _file_belongs_to_episode(
+    path: Path,
+    episode: int,
+    episode_url: Optional[str],
+    numbering: Optional["SeasonNumbering"],
+) -> bool:
+    """Gehört eine Datei, deren Code auf die Folge passt, wirklich zu ihr?"""
+    if not episode_url:
+        return True  # nur eine Nummer bekannt → bisheriges Verhalten
+    number = _file_episode_number(path.stem)
+    if number is None:
+        return True
+    if numbering is not None:
+        owner = numbering.owner_of(path, number)
+        return owner is not None and _same_episode_url(owner, episode_url)
+    # Ohne Staffelliste: eine passende Nummer genügt, solange der Quell-Tag der
+    # Datei (falls vorhanden) nicht auf eine andere Folge zeigt.
+    source = read_episode_source_url(path)
+    return source is None or _same_episode_url(source, episode_url)
+
+
+def _same_episode_url(a: Optional[str], b: Optional[str]) -> bool:
+    key_a, key_b = _episode_url_key(a), _episode_url_key(b)
+    if key_a is None or key_b is None:
+        return (a or "").rstrip("/") == (b or "").rstrip("/")
+    return key_a == key_b
 
 
 def find_downloaded_file(
@@ -772,6 +1015,8 @@ def move_tmp_to_final(
     Returns:
         Neuer Dateipfad bei Erfolg, None bei Fehler
     """
+    # Nummer pro Staffel ab 1 (Staffel-Index), Titel von der Webseite –
+    # unabhängig davon, wie die aniworld-CLI die Datei im TMP benannt hat.
     new_name = build_episode_filename(
         season, episode, title, language, tmp_file.suffix, film_naming_mode
     )

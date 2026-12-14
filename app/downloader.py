@@ -47,6 +47,7 @@ from .file_manager import (
     get_storage_path,
     get_tmp_path,
     list_tmp_files,
+    last_episode_as_index,
     move_tmp_to_final,
 
 )
@@ -468,6 +469,11 @@ def _run_aniworld_download(
     if get_level() <= LEVEL_DEBUG:
         subprocess_env.setdefault("ANIWORLD_DEBUG_MODE", "1")
 
+    # Nummerierung pro Staffel ab 1 (S02E001 statt der absoluten S02E033).
+    # Ab aniworld v5.8 nötig; ältere Versionen ignorieren die Variable und
+    # zählen ohnehin so. AniLoader benennt die Datei danach selbst.
+    subprocess_env["ANIWORLD_SEASON_EPISODE_NUMBERS"] = "1"
+
     if cli_url != episode_url:
         log(f"[CMD] Normalisiere URL für aniworld CLI: {episode_url} -> {cli_url}")
 
@@ -603,11 +609,10 @@ def _find_tmp_fallback(
 ) -> Optional[Path]:
     """Sucht die Download-Datei, wenn sie nicht unter der erwarteten Nummer liegt.
 
-    AniLoader nummeriert aniworld-Episoden wie die Staffelseite (z. B. One Piece
-    S23E1156). Die aniworld-CLI liest die Nummer dagegen von der Episodenseite und
-    fällt auf den Staffel-Index aus der URL zurück (S23E001), wenn dort keine
-    "Episode N"-Markierung steht. Dann passt das Suchmuster nicht, obwohl die
-    Datei korrekt heruntergeladen wurde.
+    AniLoader nummeriert pro Staffel ab 1 und verlangt das auch von der CLI
+    (ANIWORLD_SEASON_EPISODE_NUMBERS=1). Eine CLI-Version, die die Variable nicht
+    kennt, benennt absolut (z. B. S02E033) – dann passt das Suchmuster nicht,
+    obwohl die Datei korrekt heruntergeladen wurde.
     """
     parsed = _parse_season_episode_from_url(episode_url)
     if parsed and parsed != (season, episode_num):
@@ -647,6 +652,7 @@ def _download_episode(
     detailed: bool = False,
     ignore_existing: bool = False,
     force_languages: Optional[List[str]] = None,
+    season_episodes: Optional[List[Dict]] = None,
 ) -> Any:
     """
     Lädt eine einzelne Episode herunter.
@@ -660,6 +666,9 @@ def _download_episode(
     Dadurch liegt zu keinem Zeitpunkt mehr als eine Sprachversion im
     aniworld-Arbeitsordner und aniworld kann die Versionen nicht automatisch
     zusammenführen.
+
+    season_episodes: Episodenliste der Staffel – damit werden vorhandene Dateien
+    unter alter (Staffel-Index) UND neuer (absoluter) Nummer sicher erkannt.
 
     Returns:
         Standard: "downloaded" | "skipped" | "failed" | "no_german" | "no_language"
@@ -717,6 +726,7 @@ def _download_episode(
                 if episode_already_downloaded(
                     cfg, anime["url"], anime.get("folder_name"), season, episode_num,
                     title_hint=anime.get("title"), language=lang,
+                    episode_url=episode_url, season_episodes=season_episodes,
                 ):
                     present_languages.append(lang)
 
@@ -731,9 +741,10 @@ def _download_episode(
             existing = episode_already_downloaded(
                 cfg, anime["url"], anime.get("folder_name"), season, episode_num,
                 title_hint=anime.get("title"),
+                episode_url=episode_url, season_episodes=season_episodes,
             )
             if existing:
-                log(f"[SKIP] Bereits vorhanden: {ep_label}")
+                log(f"[SKIP] Bereits vorhanden: {ep_label} ({existing.name})")
                 return _result("skipped")
 
     # Sprachen der Episode bestimmen.
@@ -955,7 +966,9 @@ def _run_default(cfg: dict, data_folder: str) -> None:
                         db.set_missing_german_episodes(data_folder, anime["id"], all_missing)
                     return
 
-                result = _download_episode(cfg, data_folder, anime, season, ep)
+                result = _download_episode(
+                    cfg, data_folder, anime, season, ep, season_episodes=episodes,
+                )
                 status["completed_episodes_overall"] += 1
 
                 if result == "downloaded":
@@ -1047,9 +1060,11 @@ def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
                 seasons_needed.add(parsed_pre[0])
 
         ep_info_cache: Dict[str, Dict] = {}  # episode_url → vollständiges episode_info-Dict
+        eps_by_season: Dict[int, List[Dict]] = {}
         for s_num in sorted(seasons_needed):
             log(f"[SCAN] Lade Staffelseite {s_num} …")
             season_eps = scraper.get_episodes_for_season(base_url, s_num) or []
+            eps_by_season[s_num] = season_eps
             for ep in season_eps:
                 ep_info_cache[ep["url"]] = ep
             log(f"[SCAN] Staffel {s_num}: {len(season_eps)} Episoden gescrapt")
@@ -1129,7 +1144,10 @@ def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
             replaceable_files = [
                 f for f in find_episode_files(
                     german_cfg, anime["url"], anime.get("folder_name"),
-                    season, episode_num, title_hint=anime.get("title"),
+                    season, (cached_ep or {}).get("episode", episode_num),
+                    title_hint=anime.get("title"),
+                    episode_url=episode_url,
+                    season_episodes=eps_by_season.get(season),
                 )
                 if detect_file_language(f) not in keep_languages
             ]
@@ -1156,6 +1174,7 @@ def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
                 detailed=True,
                 ignore_existing=True,
                 force_languages=["German Dub"],
+                season_episodes=eps_by_season.get(season),
             )
             result = detailed_result.get("status")
             used_language = detailed_result.get("language") or "German Dub"
@@ -1300,11 +1319,16 @@ def _run_new(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
                 elif season < last_season:
                     status["completed_episodes_overall"] += 1
                     continue
-                elif season == last_season and ep["episode"] <= last_episode:
+                elif season == last_season and ep["episode"] <= last_episode_as_index(
+                    episodes, last_episode
+                ):
                     status["completed_episodes_overall"] += 1
                     continue
 
-                detailed_result = _download_episode(cfg, data_folder, anime, season, ep, detailed=True)
+                detailed_result = _download_episode(
+                    cfg, data_folder, anime, season, ep, detailed=True,
+                    season_episodes=episodes,
+                )
                 result = detailed_result.get("status")
                 used_language = detailed_result.get("language") or "Unknown"
                 status["completed_episodes_overall"] += 1
@@ -1466,6 +1490,7 @@ def _run_check(cfg: dict, data_folder: str) -> None:
                             cfg, anime["url"], anime.get("folder_name"),
                             season, ep["episode"],
                             title_hint=anime.get("title"), language=lang,
+                            episode_url=ep["url"], season_episodes=episodes,
                         )
                         if lang_file is None:
                             missing_languages.append(lang)
@@ -1496,6 +1521,7 @@ def _run_check(cfg: dict, data_folder: str) -> None:
                         cfg, anime["url"], anime.get("folder_name"),
                         season, ep["episode"],
                         title_hint=anime.get("title"),
+                        episode_url=ep["url"], season_episodes=episodes,
                     )
 
                     if existing and check_file_integrity(existing):
@@ -1513,7 +1539,9 @@ def _run_check(cfg: dict, data_folder: str) -> None:
                             status["completed_episodes_overall"] += 1
                             continue
 
-                result = _download_episode(cfg, data_folder, anime, season, ep)
+                result = _download_episode(
+                    cfg, data_folder, anime, season, ep, season_episodes=episodes,
+                )
                 status["completed_episodes_overall"] += 1
                 if result in ("downloaded", "no_german"):
                     status["progress"]["downloaded_episodes"] += 1
