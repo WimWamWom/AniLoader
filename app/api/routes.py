@@ -197,9 +197,22 @@ def check_aniworld_version():
 
 
 @router.post("/aniworld/update")
-async def update_aniworld():
-    """Aktualisiert aniworld per pip im Hintergrund."""
-    ok, message = aniworld_updater.start_update()
+async def update_aniworld(request: Request):
+    """Installiert aniworld per pip im Hintergrund.
+
+    Body (optional): {"version": "latest" | "5.8.2"} – ohne Angabe gilt die
+    in den Einstellungen gewählte Version.
+    """
+    version = None
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            version = body.get("version")
+    except Exception:
+        pass
+    if version is None:
+        version = aniworld_updater._settings()["version"]
+    ok, message = aniworld_updater.start_update(version)
     if ok:
         return {"status": "ok", "message": message}
     return JSONResponse(status_code=409, content={"status": "error", "message": message})
@@ -509,6 +522,8 @@ async def update_config(request: Request):
         # einem Neustart des Servers.
         set_log_level(body.get("logging", {}).get("level", "info"))
         log(f"[CONFIG] Konfiguration aktualisiert (Log-Level: {get_level_name()})")
+        # aniworld-Update auf "automatisch" gestellt → sofort anwenden
+        aniworld_updater.settings_changed()
         return {"status": "ok"}
     return JSONResponse(
         status_code=500,

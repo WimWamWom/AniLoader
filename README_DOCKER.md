@@ -268,8 +268,9 @@ curl http://localhost:5050/disk
 
 # aniworld-Bibliothek
 curl http://localhost:5050/aniworld/version          # installiert / neuester GitHub-Tag
-curl -X POST http://localhost:5050/aniworld/check    # GitHub sofort prüfen
-curl -X POST http://localhost:5050/aniworld/update   # per pip aktualisieren
+curl -X POST http://localhost:5050/aniworld/check    # GitHub/PyPI sofort prüfen
+curl -X POST http://localhost:5050/aniworld/update \
+  -H "Content-Type: application/json" -d '{"version": "latest"}'   # oder z. B. "5.8.2"
 ```
 
 ### Tampermonkey
@@ -405,14 +406,19 @@ Download mit Token eine Warnung im Log.
 ### aniworld aktualisieren
 
 AniLoader prüft alle 6 Stunden die neuesten [GitHub-Tags](https://github.com/phoenixthrush/AniWorld-Downloader/tags)
-der aniworld-Bibliothek und vergleicht sie mit der installierten Version (gespeichert in `data/aniworld_version.json`).
-Gibt es eine neuere Version, erscheint oben in der Web-UI ein Hinweis **„⬆️ aniworld X verfügbar“**.
+und die auf [PyPI](https://pypi.org/project/aniworld/) verfügbaren Versionen der aniworld-Bibliothek und vergleicht
+sie mit der installierten Version (gespeichert in `data/aniworld_version.json`).
 
-Unter **Einstellungen → System → aniworld-Bibliothek** stehen installierte und neueste Version sowie zwei Knöpfe:
+Unter **Einstellungen → System → aniworld-Bibliothek** (gespeichert in `config.yaml` unter `aniworld_update`):
 
-- **Jetzt prüfen** – GitHub sofort abfragen.
-- **Aktualisieren** – installiert die neueste Version von PyPI per `pip` im laufenden Container (kein Neustart nötig).
-  Während des Updates startet kein Download; geplante Automation-Läufe warten.
+| Einstellung | Werte | Wirkung |
+|---|---|---|
+| **Aktualisierung** (`mode`) | `manual` (Standard) / `auto` | Manuell: Hinweis im Download-Tab, wenn es eine neue Version gibt. Automatisch: AniLoader installiert die gewählte Version selbst, sobald kein Download läuft. |
+| **Version** (`version`) | `latest` (Standard) / z. B. `5.8.2` | `latest` folgt jeder neuen Version, eine feste Version bleibt (auch Downgrade). |
+
+Dazu die Knöpfe **Jetzt prüfen** und **Gewählte Version installieren** (per `pip`, kein Neustart nötig).
+Während der Installation startet kein Download; geplante Automation-Läufe warten. Schlägt ein automatisches
+Update fehl, erscheint ein Hinweis im Download-Tab und es wird erst nach dem nächsten Prüfintervall erneut versucht.
 
 Downloads nutzen die neue Version sofort. Suche und Titelabfrage laden die Bibliothek nur beim Start –
 für sie `docker restart aniloader` (das Update bleibt dabei erhalten). Wird der Container **neu erstellt**

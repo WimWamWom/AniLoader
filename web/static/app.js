@@ -1603,6 +1603,10 @@ function buildConfigFromForm() {
       refresh_titles: $('#cfg-refresh-titles').checked,
     },
     accounts: _readAccountTokens(),
+    aniworld_update: {
+      mode: $('#cfg-aw-mode')?.value || currentConfig.aniworld_update?.mode || 'manual',
+      version: $('#cfg-aw-version')?.value || currentConfig.aniworld_update?.version || 'latest',
+    },
     data: currentConfig.data || {},
     logging: currentConfig.logging || { log_retention_days: 7, level: 'info' },
     automation: collectAutomationSettings(),
@@ -1633,6 +1637,8 @@ async function saveSettings() {
       showMsg('#settings-msg', 'Einstellungen gespeichert', 'success');
       currentConfig = _maskAccountTokens(cfg);
       renderAccountTokens(currentConfig);
+      ['#cfg-aw-mode', '#cfg-aw-version'].forEach(sel => { const el = $(sel); if (el) delete el.dataset.dirty; });
+      setTimeout(loadAniworldVersion, 1500);  // Automatik startet ggf. sofort
     } else {
       showMsg('#settings-msg', `Fehler: ${(res.errors||[]).join(', ') || res.message || 'unbekannt'}`, 'danger');
     }
@@ -2205,6 +2211,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initTabs();
   initUpload();
   initSettingsPills();
+  ['#cfg-aw-mode', '#cfg-aw-version'].forEach(sel => {
+    $(sel)?.addEventListener('change', e => { e.target.dataset.dirty = '1'; });
+  });
 
   // Auto-Scroll deaktivieren wenn User manuell nach oben scrollt
   const logContainer = $('#log-output-full');
@@ -2286,24 +2295,68 @@ async function loadAniworldVersion() {
   }
 }
 
+let _aniworldInfo = null;
+
+function _renderAniworldVersionSelect(info) {
+  const select = $('#cfg-aw-version');
+  if (!select) return;
+  // Während der Nutzer etwas auswählt, die Liste nicht neu aufbauen.
+  if (document.activeElement === select) return;
+  const wanted = select.dataset.dirty ? select.value : (info.version || 'latest');
+  const versions = [...(info.versions || [])];
+  if (wanted !== 'latest' && !versions.includes(wanted)) versions.unshift(wanted);
+  if (info.installed && !versions.includes(info.installed)) versions.push(info.installed);
+  select.innerHTML = '';
+  const latestOpt = document.createElement('option');
+  latestOpt.value = 'latest';
+  latestOpt.textContent = info.versions?.length ? `Neueste (latest – ${info.versions[0]})` : 'Neueste (latest)';
+  select.appendChild(latestOpt);
+  for (const v of versions) {
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = v === info.installed ? `${v} (installiert)` : v;
+    select.appendChild(opt);
+  }
+  select.value = wanted;
+}
+
 function renderAniworld(info) {
   if (!info) return;
+  _aniworldInfo = info;
   const update = info.update || {};
   const running = !!update.running;
 
-  // Header-Hinweis
-  const badge = $('#aniworld-update-badge');
-  if (badge) {
-    if (info.update_available && !running) {
-      badge.textContent = `⬆️ aniworld ${info.latest} verfügbar`;
-      badge.style.display = '';
+  // Hinweis auf der Startseite
+  const banner = $('#aw-banner');
+  if (banner) {
+    if (info.show_hint) {
+      const text = $('#aw-banner-text');
+      if (info.auto_failed) {
+        banner.classList.add('aw-banner-error');
+        text.textContent = `⚠️ Automatisches aniworld-Update fehlgeschlagen (installiert: ${info.installed || '?'}). Details in den Einstellungen.`;
+      } else {
+        banner.classList.remove('aw-banner-error');
+        text.textContent = `⬆️ Neue aniworld-Version ${info.latest} verfügbar (installiert: ${info.installed}).`;
+      }
+      // "Jetzt aktualisieren" nur, wenn die neue Version schon auf PyPI liegt
+      $('#aw-banner-update').style.display = info.latest_installable ? '' : 'none';
+      if (!info.latest_installable && !info.auto_failed) {
+        text.textContent += ' Noch nicht auf PyPI – Installation folgt, sobald sie dort erscheint.';
+      }
+      banner.style.display = '';
     } else {
-      badge.style.display = 'none';
+      banner.style.display = 'none';
     }
   }
 
   const installed = $('#aw-installed');
   if (!installed) return;
+  const modeSelect = $('#cfg-aw-mode');
+  if (modeSelect && !modeSelect.dataset.dirty && document.activeElement !== modeSelect) {
+    modeSelect.value = info.mode || 'manual';
+  }
+  _renderAniworldVersionSelect(info);
+
   installed.textContent = info.installed || 'nicht gefunden';
   $('#aw-latest').textContent = info.latest || '–';
 
@@ -2318,7 +2371,7 @@ function renderAniworld(info) {
 
   const checked = $('#aw-checked');
   if (info.check_error) {
-    checked.textContent = `Letzte Prüfung ${_fmtDateTime(info.checked_at)} fehlgeschlagen: ${info.check_error}`;
+    checked.textContent = `Letzte Prüfung ${_fmtDateTime(info.checked_at)} unvollständig: ${info.check_error}`;
   } else if (info.checked_at) {
     checked.textContent = `Zuletzt geprüft: ${_fmtDateTime(info.checked_at)} (automatisch alle ${info.check_interval_hours} Std.)`;
   } else {
@@ -2327,18 +2380,20 @@ function renderAniworld(info) {
 
   const updBtn = $('#aw-update-btn');
   updBtn.disabled = running;
-  updBtn.textContent = running ? '⏳ Aktualisiere …' : (info.update_available ? `⬆️ Auf ${info.latest} aktualisieren` : '⬆️ Aktualisieren');
-  updBtn.className = 'btn btn-sm ' + (info.update_available ? 'btn-primary' : 'btn-secondary');
+  updBtn.textContent = running ? '⏳ Installiere …' : '⬆️ Gewählte Version installieren';
   $('#aw-check-btn').disabled = running;
 
   const msg = $('#aw-message');
   let text = update.message || '';
+  if (!text && info.last_update && info.last_update.ok === false) {
+    text = `Letztes Update (${_fmtDateTime(info.last_update.at)}) fehlgeschlagen.`;
+  }
   if (!running && info.restart_recommended) {
     text = (text ? text + ' ' : '') + 'Neustart von AniLoader empfohlen, damit auch Suche/Titelabfrage die neue Version nutzen.';
   }
   msg.textContent = text;
   msg.style.display = text ? '' : 'none';
-  msg.style.color = update.ok === false ? 'var(--danger)' : '';
+  msg.style.color = (update.ok === false || (!update.message && info.last_update?.ok === false)) ? 'var(--danger)' : '';
 
   const out = $('#aw-output');
   const lines = update.output || [];
@@ -2370,15 +2425,22 @@ async function checkAniworldVersion() {
   }
 }
 
-async function updateAniworld() {
-  if (!confirm('aniworld jetzt aktualisieren?\nWährend des Updates können keine Downloads gestartet werden.')) return;
+async function updateAniworld(version) {
+  // Ohne Angabe: die im Auswahlfeld gewählte Version (auch ungespeichert)
+  const wanted = version || $('#cfg-aw-version')?.value || 'latest';
+  const label = wanted === 'latest' ? 'die neueste Version' : `Version ${wanted}`;
+  if (!confirm(`aniworld jetzt auf ${label} setzen?\nWährend der Installation können keine Downloads gestartet werden.`)) return;
   const msg = $('#aw-message');
   try {
-    const res = await api('/aniworld/update', { method: 'POST' });
-    if (res.status !== 'ok' && msg) {
-      msg.textContent = res.message || 'Update konnte nicht gestartet werden.';
-      msg.style.color = 'var(--danger)';
-      msg.style.display = '';
+    const res = await api('/aniworld/update', { method: 'POST', body: JSON.stringify({ version: wanted }) });
+    if (res.status !== 'ok') {
+      const text = res.message || 'Update konnte nicht gestartet werden.';
+      if (msg) {
+        msg.textContent = text;
+        msg.style.color = 'var(--danger)';
+        msg.style.display = '';
+      }
+      if (!$('#tab-settings')?.classList.contains('active')) alert(text);
       return;
     }
   } catch (e) {

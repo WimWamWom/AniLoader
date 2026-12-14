@@ -18,8 +18,6 @@
   <h1>AniLoader</h1>
   <span id="status-badge" class="status-badge badge-idle">idle</span>
   <span id="disk-info"></span>
-  <button type="button" id="aniworld-update-badge" class="update-badge" style="display:none;"
-          onclick="openAniworldSettings()" title="Neue aniworld-Version verfügbar"></button>
   <div id="download-progress-bar" class="download-progress-bar"></div>
 </header>
 
@@ -37,6 +35,15 @@
 
 <!-- ═══════════════════════ Download Tab ═══════════════════════ -->
 <div id="tab-download" class="tab-content active">
+
+  <!-- Hinweis: neue aniworld-Version (manueller Modus) bzw. Auto-Update fehlgeschlagen -->
+  <div class="aw-banner" id="aw-banner" style="display:none;">
+    <span class="aw-banner-text" id="aw-banner-text"></span>
+    <div class="aw-banner-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="aw-banner-update" onclick="updateAniworld('latest')">⬆️ Jetzt aktualisieren</button>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="openAniworldSettings()">Details</button>
+    </div>
+  </div>
 
   <!-- Steuerung -->
   <div class="card">
@@ -775,11 +782,29 @@
         <p class="card-desc">Download-Bibliothek im laufenden Betrieb aktualisieren</p>
       </div>
       <div class="setting-row">
+        <label for="cfg-aw-mode">Aktualisierung</label>
+        <select id="cfg-aw-mode">
+          <option value="manual">Manuell (Hinweis auf der Startseite)</option>
+          <option value="auto">Automatisch</option>
+        </select>
+      </div>
+      <span class="setting-hint">
+        <strong>Manuell:</strong> Gibt es eine neue Version, erscheint ein Hinweis im Download-Tab.
+        <strong>Automatisch:</strong> AniLoader installiert die gewählte Version selbst, sobald kein Download läuft.
+      </span>
+      <div class="setting-row">
+        <label for="cfg-aw-version">Version</label>
+        <select id="cfg-aw-version">
+          <option value="latest">Neueste (latest)</option>
+        </select>
+      </div>
+      <span class="setting-hint">„Neueste“ folgt jeder neuen Version. Eine feste Version bleibt, bis du sie änderst (auch ein Downgrade ist möglich). Modus und Version werden mit „Speichern“ übernommen.</span>
+      <div class="setting-row">
         <label>Installiert</label>
         <span class="aw-version" id="aw-installed">–</span>
       </div>
       <div class="setting-row">
-        <label>Neueste Version (GitHub)</label>
+        <label>Neueste Version</label>
         <span class="aw-version" id="aw-latest">–</span>
         <span class="aw-pill" id="aw-state" style="display:none;"></span>
       </div>
@@ -788,15 +813,15 @@
         <label></label>
         <div class="aw-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="aw-check-btn" onclick="checkAniworldVersion()">🔍 Jetzt prüfen</button>
-          <button type="button" class="btn btn-primary btn-sm" id="aw-update-btn" onclick="updateAniworld()">⬆️ Aktualisieren</button>
+          <button type="button" class="btn btn-primary btn-sm" id="aw-update-btn" onclick="updateAniworld()">⬆️ Gewählte Version installieren</button>
         </div>
       </div>
       <span class="setting-hint" id="aw-message" style="display:none;"></span>
       <pre class="aw-output" id="aw-output" style="display:none;"></pre>
       <span class="setting-hint">
         Die Prüfung läuft automatisch alle paar Stunden gegen die Tags von
-        <a href="https://github.com/phoenixthrush/AniWorld-Downloader/tags" target="_blank" rel="noopener">AniWorld-Downloader</a>.
-        Das Update installiert die neueste Version von PyPI per <code>pip</code>. Downloads nutzen sie sofort,
+        <a href="https://github.com/phoenixthrush/AniWorld-Downloader/tags" target="_blank" rel="noopener">AniWorld-Downloader</a>
+        und die Versionen auf PyPI. Installiert wird per <code>pip</code> von PyPI. Downloads nutzen die neue Version sofort,
         Suche und Titelabfrage erst nach einem Neustart von AniLoader (<code>docker restart aniloader</code>).
         Wird der Container neu erstellt (Image-Update, <code>docker compose up --build</code>), gilt wieder die Version aus dem Image.
       </span>

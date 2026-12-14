@@ -74,3 +74,18 @@ def test_deep_merge_keeps_defaults_and_overrides():
 
 def test_default_config_is_valid():
     assert config.validate_config(config.DEFAULT_CONFIG) == []
+
+
+@pytest.mark.parametrize("value, ok", [
+    ("latest", True), ("5.8.2", True), ("5.9.0rc1", True),
+    ("", False), ("v5.8.2", False), ("--index-url=x", False), ("5.8.2; rm -rf /", False), (582, False),
+])
+def test_aniworld_update_version_validation(value, ok):
+    cfg = config._deep_merge(config.DEFAULT_CONFIG, {"aniworld_update": {"mode": "auto", "version": value}})
+    errors = [e for e in config.validate_config(cfg) if e.startswith("aniworld_update")]
+    assert (not errors) is ok
+
+
+def test_aniworld_update_mode_validation():
+    cfg = config._deep_merge(config.DEFAULT_CONFIG, {"aniworld_update": {"mode": "sometimes"}})
+    assert any(e.startswith("aniworld_update.mode") for e in config.validate_config(cfg))

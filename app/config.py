@@ -105,6 +105,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "aniworld_remember_token": "",
         "serienstream_remember_token": "",
     },
+    # Aktualisierung der aniworld-Bibliothek im laufenden Betrieb.
+    # mode: "manual" = nur Hinweis in der Web-UI, "auto" = selbst installieren.
+    # version: "latest" oder eine feste PyPI-Version wie "5.8.2".
+    "aniworld_update": {
+        "mode": "manual",
+        "version": "latest",
+    },
     "data": {
         "folder": str(DEFAULT_DATA_DIR),
     },
@@ -121,6 +128,9 @@ VALID_LOG_LEVELS = ["debug", "info", "warn"]
 VALID_MODES = [None, "default", "german", "new", "check", "german_new"]
 VALID_STORAGE_MODES = ["standard", "separate"]
 VALID_FILM_NAMING_MODES = ["local", "jellyfin"]
+VALID_ANIWORLD_UPDATE_MODES = ["manual", "auto"]
+# Feste aniworld-Version (PEP 440, ohne Epoch/lokale Teile) – wird an pip übergeben.
+ANIWORLD_VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$")
 AUTOMATION_MODES = ["german", "new", "german_new"]
 
 
@@ -388,6 +398,21 @@ def _ensure_dirs(cfg: dict) -> None:
                 os.makedirs(p, exist_ok=True)
 
 
+def is_valid_aniworld_version_setting(value: Any) -> bool:
+    """'latest' oder eine konkrete Versionsnummer (keine pip-Optionen o.ä.)."""
+    return isinstance(value, str) and (value == "latest" or bool(ANIWORLD_VERSION_RE.match(value)))
+
+
+def get_aniworld_update_settings(cfg: Optional[dict] = None) -> Dict[str, str]:
+    """Modus und Zielversion für aniworld-Updates, mit Fallback auf Standardwerte."""
+    raw = (cfg if cfg is not None else load_config()).get("aniworld_update") or {}
+    mode = raw.get("mode") if raw.get("mode") in VALID_ANIWORLD_UPDATE_MODES else "manual"
+    version = raw.get("version", "latest")
+    if not is_valid_aniworld_version_setting(version):
+        version = "latest"
+    return {"mode": mode, "version": version}
+
+
 def validate_config(cfg: dict) -> List[str]:
     """Validate config and return list of error messages (empty = valid)."""
     errors = []
@@ -545,6 +570,16 @@ def validate_config(cfg: dict) -> List[str]:
                     f"accounts.{entry['key']}: ungültiger Token – nur den Wert des "
                     f"Cookies 'remember_token' von {entry['host']} einfügen"
                 )
+
+    # aniworld-Update
+    aw_update = cfg.get("aniworld_update", {})
+    if not isinstance(aw_update, dict):
+        errors.append("aniworld_update muss ein Objekt sein")
+    else:
+        if aw_update.get("mode", "manual") not in VALID_ANIWORLD_UPDATE_MODES:
+            errors.append(f"aniworld_update.mode muss einer von {VALID_ANIWORLD_UPDATE_MODES} sein")
+        if not is_valid_aniworld_version_setting(aw_update.get("version", "latest")):
+            errors.append("aniworld_update.version muss 'latest' oder eine Versionsnummer wie 5.8.2 sein")
 
     # Logging
     logging_cfg = cfg.get("logging", {}) or {}
