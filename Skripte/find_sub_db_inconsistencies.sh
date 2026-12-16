@@ -99,7 +99,7 @@ map_container_path_to_host() {
 
     if [[ -n "${best_dest}" ]]; then
         local suffix
-        suffix="${p#${best_dest}}"
+        suffix="${p#"${best_dest}"}"
         suffix="${suffix#/}"
         if [[ -n "${suffix}" ]]; then
             printf "%s\n" "${best_src%/}/${suffix}"

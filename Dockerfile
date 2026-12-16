@@ -6,6 +6,8 @@ WORKDIR /build
 
 # Build-time tools: gcc for compiled extensions (lxml), git for VCS pip sources.
 # Chromium runtime libs are NOT needed here — they belong in the final stage.
+# Debian-Pakete bewusst ohne Versions-Pin: das Basis-Image wird über Dependabot aktualisiert.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     git \
@@ -65,6 +67,7 @@ WORKDIR /app
 # xvfb:   virtual framebuffer so patchright/Chromium can run with headless=False
 #          (needed for CAPTCHA solving — Chromium requires a display even in Docker).
 # x11-utils: provides xdpyinfo, used in entrypoint.sh to wait until Xvfb is ready.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
@@ -95,10 +98,9 @@ COPY Skripte/ ./Skripte/
 COPY entrypoint.sh .
 # Beim Build erkannte AniLoader-Version (siehe Builder-Stage)
 COPY --from=builder /build/VERSION ./VERSION
-RUN chmod +x entrypoint.sh
-
 # Directories for persistent data.
-RUN mkdir -p /app/data /app/Downloads /app/Anime /app/Serien /app/Anime-Filme /app/Serien-Filme
+RUN chmod +x entrypoint.sh \
+    && mkdir -p /app/data /app/Downloads /app/Anime /app/Serien /app/Anime-Filme /app/Serien-Filme
 
 EXPOSE 5050
 
@@ -117,5 +119,10 @@ ENV PUID="" \
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD curl -f http://localhost:5050/health || exit 1
 
+# Kein USER-Wechsel hier: entrypoint.sh startet als root (chown/Xvfb) und wechselt
+# bei gesetzter PUID/PGID auf diesen Benutzer. Ohne PUID bleibt es bewusst root.
+# checkov:skip=CKV_DOCKER_3: Benutzerwechsel erfolgt in entrypoint.sh (PUID/PGID)
+# nosemgrep
 ENTRYPOINT ["./entrypoint.sh"]
+# nosemgrep
 CMD ["python", "main.py"]

@@ -1,10 +1,8 @@
-<h1 align="center"><sub><img src="web/static/AniLoader.png" width="35"></sub>AniLoader v1</h1>
+<h1 align="center"><sub><img alt="AniLoader-Logo" src="web/static/AniLoader.png" width="35"></sub>AniLoader v1</h1>
 
-
-  
-  Anime & Serien Download-Manager mit Web-Interface. 
-  Automatisches Herunterladen von aniworld.to und serienstream.to mit Jellyfin-Struktur </br>
-  Basiert auf dem [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader) Tool von [phoenixthrush](https://github.com/phoenixthrush) 🍻
+Anime & Serien Download-Manager mit Web-Interface.
+Automatisches Herunterladen von aniworld.to und serienstream.to mit Jellyfin-Struktur<br>
+Basiert auf dem [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-Downloader) Tool von [phoenixthrush](https://github.com/phoenixthrush) 🍻
 
 ![Python](https://img.shields.io/badge/python-3.11+-blue?logo=python)
 ![GitHub Issues or Pull Requests](https://img.shields.io/github/issues/wimwamwom/AniLoader)
@@ -15,17 +13,18 @@
 ![GitHub Repo stars](https://img.shields.io/github/stars/wimwamwom/aniloader)
 ![GitHub forks](https://img.shields.io/github/forks/wimwamwom/aniloader)
 
-
   ---
 
-  ## TL;DR 
+## TL;DR
 
-  **1. Docker (empfohlen)**
+### 1. Docker (empfohlen)
+
   ```bash
   docker run -d -p 5050:5050 -v ./data:/app/data -v ./Downloads:/app/Downloads wimwamwom/aniloader:latest
   ```
 
-  **2. Lokal**
+### 2. Lokal
+
   ```bash
   git clone https://github.com/WimWamWom/AniLoader.git
   cd AniLoader
@@ -37,52 +36,53 @@
 
   ---
 
-  ## Inhaltsübersicht
+## Inhaltsübersicht
 
-  - [Funktionen](#funktionen)
-  - [Installation](#installation)
-    - [Windows](#windows)
-    - [Linux](#linux) 
-    - [Docker](#docker)
-    - [Unraid](#unraid)
-  - [Verwendung](#verwendung)
-    - [Web-Interface](#web-interface)
-    - [API](#api)
-    - [Tampermonkey](#tampermonkey)
-  - [Konfiguration](#konfiguration)
-  - [Domains & Mirrors](#domains--mirrors)
-  - [Mehrere Sprachen pro Serie](#mehrere-sprachen-pro-serie)
-  - [Automation](#automation)
-  - [Datei-Struktur](#datei-struktur)
-    - [Standard-Modus](#standard-modus)
-    - [Separate-Modus](#separate-modus)
-  - [FAQ](#faq)
-
-  ---
-
-  ## Funktionen
-
-  - **🌐 Web-Interface:** Moderne Dark-Theme Oberfläche mit Live-Status  
-  - **📥 5 Download-Modi:** Default, German, New Episode Check, German+New, Integrity Check
-  - **🤖 Automation:** Geplante Läufe per Cron-Schedule oder Intervall mit Discord-Benachrichtigungen
-  - **🔍 Suche + Poster:** Durchsuche Aniworld und SerieStream
-  - **🇩🇪 Sprach-Priorität:** German Dub → Sub → English (automatischer Fallback)
-  - **🌍 Mehrsprach-Download:** Pro Serie mehrere Sprachen gleichzeitig pflegen (Datenbank-Tab → Spalte *Sprachen*) – jede Sprache landet als eigene Datei, sequenziell geladen (kein Merging durch aniworld)
-  - **📁 Jellyfin-Ready:** `Title (Year) [IMDB]/Season/Episode.mkv`
-  - **💾 Persistent:** SQLite-DB und Config überleben Container-Neustarts
-  - **📄 AniLoader.txt Import:** Automatischer Import beim Container-Start
-  - **💾 Export-Funktionen:** Datenbank + Links als Download exportieren
-  - **🔓 Anti-Sperre:** DNS-over-HTTPS umgeht Provider-Blocks
-  - **⚡ Autostart:** Optional bei Container-Start Download-Modus starten
-  - **📂 Separate Filmpfade:** Anime-Filme und Serien-Filme in eigene Ordner (Separate-Modus)
-  - **🎬 Film-Benennung:** Umschaltbar zwischen Lokal (`Film01`) und Jellyfin (`S00E001`) – mit automatischer Migration aller vorhandenen Dateien
-  - **🐋 Docker-Ready:** Multi-Arch Images (amd64/arm64) mit Health-Checks
+- [Funktionen](#funktionen)
+- [Installation](#installation)
+  - [Windows](#windows)
+  - [Linux](#linux)
+  - [Docker](#docker)
+  - [Unraid](#unraid)
+- [Verwendung](#verwendung)
+  - [Web-Interface](#web-interface)
+  - [API](#api)
+  - [Tampermonkey](#tampermonkey)
+- [Konfiguration](#konfiguration)
+- [Domains & Mirrors](#domains--mirrors)
+- [Mehrere Sprachen pro Serie](#mehrere-sprachen-pro-serie)
+- [Automation](#automation)
+- [Datei-Struktur](#datei-struktur)
+  - [Standard-Modus](#standard-modus)
+  - [Separate-Modus](#separate-modus)
+- [FAQ](#faq)
 
   ---
 
-  ## Installation
+## Funktionen
 
-  ### Windows
+- **🌐 Web-Interface:** Moderne Dark-Theme Oberfläche mit Live-Status  
+- **📥 5 Download-Modi:** Default, German, New Episode Check, German+New, Integrity Check
+- **🤖 Automation:** Geplante Läufe per Cron-Schedule oder Intervall mit Discord-Benachrichtigungen
+- **🔍 Suche + Poster:** Durchsuche Aniworld und SerieStream
+- **🇩🇪 Sprach-Priorität:** German Dub → Sub → English (automatischer Fallback)
+- **🌍 Mehrsprach-Download:** Pro Serie mehrere Sprachen gleichzeitig pflegen (Datenbank-Tab → Spalte *Sprachen*) – jede Sprache landet als eigene Datei, sequenziell geladen (kein Merging durch aniworld)
+- **📁 Jellyfin-Ready:** `Title (Year) [IMDB]/Season/Episode.mkv`
+- **💾 Persistent:** SQLite-DB und Config überleben Container-Neustarts
+- **📄 AniLoader.txt Import:** Automatischer Import beim Container-Start
+- **💾 Export-Funktionen:** Datenbank + Links als Download exportieren
+- **🔓 Anti-Sperre:** DNS-over-HTTPS umgeht Provider-Blocks
+- **⚡ Autostart:** Optional bei Container-Start Download-Modus starten
+- **📂 Separate Filmpfade:** Anime-Filme und Serien-Filme in eigene Ordner (Separate-Modus)
+- **🎬 Film-Benennung:** Umschaltbar zwischen Lokal (`Film01`) und Jellyfin (`S00E001`) – mit automatischer Migration aller vorhandenen Dateien
+- **🐋 Docker-Ready:** Multi-Arch Images (amd64/arm64) mit Health-Checks
+
+  ---
+
+## Installation
+
+### Windows
+
   ```powershell
   # Repository klonen
   git clone https://github.com/WimWamWom/AniLoader.git
@@ -96,9 +96,11 @@
   # Starten
   python main.py
   ```
+
   **Voraussetzungen:** Python 3.11+, ffmpeg im PATH
 
-  ### Linux
+### Linux
+
   ```bash
   # Repository klonen  
   git clone https://github.com/WimWamWom/AniLoader.git
@@ -114,7 +116,7 @@
   python main.py
   ```
 
-  ### Docker
+### Docker
 
   > **Image verfügbar auf:** Docker Hub `wimwamwom/aniloader:latest` · GHCR `ghcr.io/wimwamwom/aniloader:latest`
 
@@ -142,63 +144,73 @@
   docker compose up -d
   ```
 
-  ### Unraid
+### Unraid
+
   **Docker Hub:** `wimwamwom/aniloader:latest`
 
   **Port:** `5050:5050`  
   **Volumes:**
-  - `/mnt/user/appdata/aniloader` → `/app/data`
-  - `/mnt/user/data/media/Downloads` → `/app/Downloads`
-  - `/mnt/user/data/media/Anime` → `/app/Anime`
-  - `/mnt/user/data/media/Serien` → `/app/Serien`
-  - `/mnt/user/data/media/Anime-Filme` → `/app/Anime-Filme`
-  - `/mnt/user/data/media/Serien-Filme` → `/app/Serien-Filme`
+
+- `/mnt/user/appdata/aniloader` → `/app/data`
+- `/mnt/user/data/media/Downloads` → `/app/Downloads`
+- `/mnt/user/data/media/Anime` → `/app/Anime`
+- `/mnt/user/data/media/Serien` → `/app/Serien`
+- `/mnt/user/data/media/Anime-Filme` → `/app/Anime-Filme`
+- `/mnt/user/data/media/Serien-Filme` → `/app/Serien-Filme`
 
   **WebUI:** `http://[IP]:5050`
 
   ---
 
-  ## Verwendung
+## Verwendung
 
-  ### Web-Interface
+### Web-Interface
+
   **URL:** `http://localhost:5050`
 
-  **📥 Download-Tab**
-  - Download-Modi starten/stoppen
-  - Live-Status: Aktuelle Serie, Episode, Fortschritt
-  - Echtzeit-Logs des laufenden Downloads
+#### 📥 Download-Tab
+
+- Download-Modi starten/stoppen
+- Live-Status: Aktuelle Serie, Episode, Fortschritt
+- Echtzeit-Logs des laufenden Downloads
 
   **📂 Hinzufügen-Tab**  
-  - URLs einzeln eingeben
-  - TXT-Datei hochladen (Drag & Drop)
-  - Suche mit Poster-Vorschau
+
+- URLs einzeln eingeben
+- TXT-Datei hochladen (Drag & Drop)
+- Suche mit Poster-Vorschau
 
   **🗃️ Datenbank-Tab**
-  - Alle Serien mit Status, Fortschritt, fehlendem DE-Content
-  - Sortierung, Filter, Löschen/Wiederherstellen
-  - **💾 Export DB:** Komplette SQLite-Datenbank herunterladen
-  - **📄 Export Links:** Alle URLs als AniLoader.txt herunterladen
+
+- Alle Serien mit Status, Fortschritt, fehlendem DE-Content
+- Sortierung, Filter, Löschen/Wiederherstellen
+- **💾 Export DB:** Komplette SQLite-Datenbank herunterladen
+- **📄 Export Links:** Alle URLs als AniLoader.txt herunterladen
 
   **📜 Logs-Tab**
-  - Echtzeit-Logs mit Filter-Funktionen 
-  - Archivierte Logs nach Datum durchsuchen
-  - Automatische Bereinigung nach konfigurierbaren Tagen
+
+- Echtzeit-Logs mit Filter-Funktionen
+- Archivierte Logs nach Datum durchsuchen
+- Automatische Bereinigung nach konfigurierbaren Tagen
 
   **🤖 Automation-Tab**
-  - Cron-Schedules oder Intervall-basierte Läufe konfigurieren
-  - Modi: `german`, `new`, `german_new`
-  - Discord-Webhook für Benachrichtigungen pro Modus
-  - Whitelist/Blacklist-Filter pro Modus
-  - Lauf-Historie einsehen und Läufe manuell triggern
+
+- Cron-Schedules oder Intervall-basierte Läufe konfigurieren
+- Modi: `german`, `new`, `german_new`
+- Discord-Webhook für Benachrichtigungen pro Modus
+- Whitelist/Blacklist-Filter pro Modus
+- Lauf-Historie einsehen und Läufe manuell triggern
 
   **⚙️ Einstellungen-Tab**
-  - Speicherpfade (Standard/Separate Mode) mit Ordner-Browser
-  - Separate Filmpfade für Anime-Filme und Serien-Filme
-  - **Film-Benennung:** Lokal (`Film01 - Titel.mkv`) oder Jellyfin (`S00E001 - Titel.mkv`) wählbar; bei Modusänderung erscheint ein Button zum automatischen Umbenennen aller vorhandenen Dateien
-  - Sprachpriorität per Drag & Drop  
-  - Autostart, Titel-Refresh, System-Einstellungen
 
-  ### API
+- Speicherpfade (Standard/Separate Mode) mit Ordner-Browser
+- Separate Filmpfade für Anime-Filme und Serien-Filme
+- **Film-Benennung:** Lokal (`Film01 - Titel.mkv`) oder Jellyfin (`S00E001 - Titel.mkv`) wählbar; bei Modusänderung erscheint ein Button zum automatischen Umbenennen aller vorhandenen Dateien
+- Sprachpriorität per Drag & Drop  
+- Autostart, Titel-Refresh, System-Einstellungen
+
+### API
+
   **Base URL:** `http://localhost:5050`  
   **Swagger Docs:** `/docs`
 
@@ -277,26 +289,30 @@
   GET  /automation/history
   ```
 
-  ### Tampermonkey
+### Tampermonkey
+
   1. **Tampermonkey Extension** installieren
   2. **`Tampermonkey.user.js`** öffnen → Install
   3. **Server-Adresse anpassen** im Skript:
+
   ```javascript
   const USE_DOMAIN = false;
   const SERVER_IP = "192.168.1.100";    // Deine AniLoader-IP
   const SERVER_PORT = 5050;
   ```
-  4. **Fertig!** Button erscheint auf aniworld.to/serienstream.to Seiten
+
+  1. **Fertig!** Button erscheint auf aniworld.to/serienstream.to Seiten
 
   **Button-Status:**
-  - 📤 Downloaden → Serie hinzufügen
-  - 📄 In Liste → Wartet auf Download  
-  - ⬇️ Lädt... → Download aktiv
-  - ✅ Komplett → Alle Episoden da
+
+- 📤 Downloaden → Serie hinzufügen
+- 📄 In Liste → Wartet auf Download  
+- ⬇️ Lädt... → Download aktiv
+- ✅ Komplett → Alle Episoden da
 
   ---
 
-  ## Konfiguration
+## Konfiguration
 
   **Datei:** `data/config.yaml` (wird automatisch erstellt)
 
@@ -352,15 +368,16 @@
   ```
 
   **Download-Modi:**
-  - **default:** Lädt alle unvollständigen Serien
-  - **german:** Sucht fehlende deutsche Episoden  
-  - **new:** Prüft alle Serien auf neue Episoden
-  - **german_new:** Kombiniert german + new in einem Lauf
-  - **check:** Integritätsprüfung + defekte Downloads reparieren
+
+- **default:** Lädt alle unvollständigen Serien
+- **german:** Sucht fehlende deutsche Episoden  
+- **new:** Prüft alle Serien auf neue Episoden
+- **german_new:** Kombiniert german + new in einem Lauf
+- **check:** Integritätsprüfung + defekte Downloads reparieren
 
   ---
 
-  ## Domains & Mirrors
+## Domains & Mirrors
 
   aniworld.to und serienstream.to ziehen regelmäßig um. Alle Domains stehen deshalb
   an **einer** Stelle – im Abschnitt `domains:` der `config.yaml`. Ein Umzug ist damit
@@ -377,13 +394,15 @@
   ```
 
   **Regeln:**
-  - `canonical` ist die **einzige** Domain, die je in der Datenbank landet oder nach
+
+- `canonical` ist die **einzige** Domain, die je in der Datenbank landet oder nach
     außen geht. `s.to` erscheint dadurch nirgends mehr.
-  - `aliases` werden ausschließlich als **Eingabe** akzeptiert (alte Lesezeichen,
+- `aliases` werden ausschließlich als **Eingabe** akzeptiert (alte Lesezeichen,
     Mirrors, IP-Adresse) und sofort auf `canonical` umgeschrieben.
-  - Werte sind reine Hosts – ohne `https://` und ohne `/`.
+- Werte sind reine Hosts – ohne `https://` und ohne `/`.
 
   **Neue Mirror-Domain hinzufügen:**
+
   1. Domain unter `aliases` eintragen (Einstellungen → oder direkt in `config.yaml`)
   2. Im `Tampermonkey.user.js` dieselbe Domain in `PLATFORMS` **und** als
      `// @match https://<domain>/*` ergänzen
@@ -397,12 +416,12 @@
   > akzeptiert und normalisiert, das eigentliche Laden schlägt aber fehl, bis die
   > Library nachzieht.
 
-  ### Automatische Migration der Datenbank
+### Automatische Migration der Datenbank
 
   Beim Start (`python main.py` bzw. Container-Start) werden vorhandene Einträge
   automatisch auf die kanonische Domain umgeschrieben – URL **und** `series_key`:
 
-  ```
+  ```text
   https://s.to/serie/the-rookie   →  https://serienstream.to/serie/the-rookie
   s.to:the-rookie                 →  serienstream:the-rookie
   ```
@@ -415,7 +434,7 @@
 
   ---
 
-  ## Mehrere Sprachen pro Serie
+## Mehrere Sprachen pro Serie
 
   Die `languages`-Liste in der `config.yaml` ist eine **Prioritäts-Kaskade**: es wird
   genau *eine* Sprache geladen – die erste verfügbare. Wer eine Serie in **mehreren
@@ -425,13 +444,13 @@
   **Erlaubte Werte:** `German Dub` · `German Sub` · `English Dub` · `English Sub`
   (identisch mit den Sprachcodes der aniworld-CLI)
 
-  ### Sprachen setzen
+### Sprachen setzen
 
   **Im Web-Interface (empfohlen):** Tab **Datenbank** → Spalte **Sprachen** → auf die
   Chips der Zeile klicken. Im Dialog die gewünschten Sprachen anhaken und speichern.
 
-  - Einträge ohne eigene Auswahl zeigen den Chip **`Kaskade`**
-  - Wird eine Sprache abgewählt, erscheint direkt im Dialog eine **Vorschau aller
+- Einträge ohne eigene Auswahl zeigen den Chip **`Kaskade`**
+- Wird eine Sprache abgewählt, erscheint direkt im Dialog eine **Vorschau aller
     Dateien, die gelöscht würden** – vor dem Speichern und vor einer zusätzlichen
     Sicherheitsabfrage
 
@@ -455,43 +474,43 @@
   `config.yaml` (Standard für alle bestehenden Einträge, es ändert sich also nichts,
   solange nichts gesetzt wird).
 
-  ### Wie der Download abläuft
+### Wie der Download abläuft
 
   aniworld führt mehrere Sprachversionen automatisch zusammen, sobald beide im selben
   Arbeitsordner landen. AniLoader verhindert das durch einen **strikt sequenziellen**
   Ablauf – niemals parallel:
 
-  ```
+  ```text
   TMP leeren → Sprache A laden → Datei sofort ins Zielverzeichnis verschieben
              → TMP leeren → Sprache B laden → Datei verschieben → TMP leeren
   ```
 
   Dadurch liegt zu keinem Zeitpunkt mehr als eine Sprachversion im aniworld-Ordner.
 
-  ### Inkrementell – nichts wird doppelt geladen
+### Inkrementell – nichts wird doppelt geladen
 
   Bei jedem Lauf wird pro **(Episode, Sprache)** geprüft, ob die Datei bereits existiert
   (Erkennung über das Sprach-Suffix im Dateinamen). Geladen wird nur, was fehlt:
 
-  - neue Episoden in allen gewünschten Sprachen
-  - fehlende Sprachen bei bereits vorhandenen Episoden
+- neue Episoden in allen gewünschten Sprachen
+- fehlende Sprachen bei bereits vorhandenen Episoden
 
   Wird eine Sprache **ergänzt**, setzt AniLoader den Fortschritts-Zeiger des Eintrags
   zurück (`complete`, `last_season`, `last_episode`, `last_film`), damit der nächste
   Lauf auch alte Staffeln erneut prüft. Bereits vorhandene Dateien werden dabei
   übersprungen.
 
-  ### Sprache entfernen
+### Sprache entfernen
 
   Wird eine Sprache aus der Auswahl entfernt, löscht AniLoader **ausschließlich die
   Episodendateien dieser Sprache**. Alle anderen Sprachversionen, Episoden und Serien
   bleiben unangetastet. Sicherheitsregeln:
 
-  - Ohne bekannten Serien-Ordnernamen (`folder_name`) wird **nichts** gelöscht
-  - Nur Ordner der Serie selbst (exakter Name oder identische imdbid) – kein Titel-Raten
-  - Nur `.mkv`/`.mp4` mit erkennbarem Episodencode (`S01E001`, `Film01`, …)
-  - Die Sprache muss eindeutig aus dem Dateinamen hervorgehen
-  - Jede gelöschte Datei wird im Log protokolliert (`[LANG-DEL]`)
+- Ohne bekannten Serien-Ordnernamen (`folder_name`) wird **nichts** gelöscht
+- Nur Ordner der Serie selbst (exakter Name oder identische imdbid) – kein Titel-Raten
+- Nur `.mkv`/`.mp4` mit erkennbarem Episodencode (`S01E001`, `Film01`, …)
+- Die Sprache muss eindeutig aus dem Dateinamen hervorgehen
+- Jede gelöschte Datei wird im Log protokolliert (`[LANG-DEL]`)
 
   Im Web-Interface passiert das automatisch: sobald eine Sprache abgewählt wird, listet
   der Dialog die betroffenen Dateien auf, bevor irgendetwas gespeichert wird.
@@ -511,7 +530,7 @@
   > **Hinweis:** Das Leeren der kompletten Auswahl (`[]`) löscht **keine** Dateien –
   > es bedeutet „zurück zur globalen Kaskade", nicht „alles entfernen".
 
-  ### 🎬 Jellyfin: Sprachversionen wieder zusammenführen
+### 🎬 Jellyfin: Sprachversionen wieder zusammenführen
 
   Auf der Platte liegt pro Sprache eine eigene Datei, damit aniworld sie sauber getrennt
   hält. Jellyfin zeigt sie dadurch standardmäßig als **mehrere Episoden** an.
@@ -521,6 +540,7 @@
   Zuschauer wählt die Sprache dann direkt im Player, die Dateien bleiben unverändert.
 
   **Installation in Jellyfin:**
+
   1. Dashboard → *Plugins* → *Repositories* → Repository hinzufügen:
      `https://raw.githubusercontent.com/danieladov/JellyfinPluginManifest/master/manifest.json`
   2. *Katalog* → **Merge Versions** installieren → Jellyfin neu starten
@@ -530,7 +550,7 @@
 
   ---
 
-  ## Automation
+## Automation
 
   Der Automation-Scheduler startet Download-Läufe automatisch nach einem Zeitplan.  
   Konfiguration über den **Automation-Tab** im Web-Interface oder direkt in `data/config.yaml`.
@@ -571,6 +591,7 @@
   ```
 
   **Automation API:**
+
   ```bash
   GET  /automation/status              # Scheduler-Status + nächste Läufe
   POST /automation/trigger/german      # Manuell starten
@@ -581,13 +602,15 @@
 
   ---
 
-  ## Datei-Struktur
+## Datei-Struktur
 
-  ### Standard-Modus
+### Standard-Modus
+
   **Ein Ordner für alles** (`storage.mode: standard`)
 
   **Lokal-Modus** (`film_naming_mode: local`):
-  ```
+
+  ```text
   Downloads/
   ├── Naruto (2002) [imdbid-tt0409591]/
   │   ├── Season 01/
@@ -603,7 +626,8 @@
   ```
 
   **Jellyfin-Modus** (`film_naming_mode: jellyfin`):
-  ```
+
+  ```text
   Downloads/
   ├── Naruto (2002) [imdbid-tt0409591]/
   │   ├── Season 00/                          # Jellyfin "Specials"
@@ -616,10 +640,11 @@
           └── S00E001 - Avatar.mkv
   ```
 
-  ### Separate-Modus  
+### Separate-Modus  
+
   **Getrennte Ordner** (`storage.mode: separate`)
 
-  ```
+  ```text
   Anime/                        # aniworld.to Serien
   ├── Naruto (2002)/
   │   ├── Season 01/
@@ -643,23 +668,24 @@
   ```
 
   **Datei-Benennung:**
-  - **Serien:** `S01E001 - Titel.mkv`, `S01E002 - Titel [Sub].mkv`
-  - **Nummer:** pro Staffel ab 1 (Naruto Shippuden Staffel 2 Folge 1 = `S02E001`), **Titel** von der Webseite. AniLoader startet die aniworld-CLI mit `ANIWORLD_SEASON_EPISODE_NUMBERS=1`, weil sie ab v5.8 sonst absolut zählt (`S02E033`). So benannte Dateien werden trotzdem als vorhanden erkannt (Quell-Tag in der Datei, Titel im Dateinamen) und nicht doppelt geladen. Umstellen/Aufräumen: `Skripte/find_duplicate_episodes.py`.
-  - **Filme (Lokal):** `Filme/Film01 - Titel.mkv` – Standard, unabhängig von Jellyfin
-  - **Filme (Jellyfin):** `Season 00/S00E001 - Titel.mkv` – Jellyfin erkennt Season 00 als "Specials"
-  - **Suffixe:** `""` (German Dub), `[Sub]` (German Sub), `[English Dub]`, `[English Sub]`
+
+- **Serien:** `S01E001 - Titel.mkv`, `S01E002 - Titel [Sub].mkv`
+- **Nummer:** pro Staffel ab 1 (Naruto Shippuden Staffel 2 Folge 1 = `S02E001`), **Titel** von der Webseite. AniLoader startet die aniworld-CLI mit `ANIWORLD_SEASON_EPISODE_NUMBERS=1`, weil sie ab v5.8 sonst absolut zählt (`S02E033`). So benannte Dateien werden trotzdem als vorhanden erkannt (Quell-Tag in der Datei, Titel im Dateinamen) und nicht doppelt geladen. Umstellen/Aufräumen: `Skripte/find_duplicate_episodes.py`.
+- **Filme (Lokal):** `Filme/Film01 - Titel.mkv` – Standard, unabhängig von Jellyfin
+- **Filme (Jellyfin):** `Season 00/S00E001 - Titel.mkv` – Jellyfin erkennt Season 00 als "Specials"
+- **Suffixe:** `""` (German Dub), `[Sub]` (German Sub), `[English Dub]`, `[English Sub]`
 
   > **Mehrere Sprachen:** Bei Einträgen mit eigener Sprachauswahl liegt pro Sprache eine
   > eigene Datei nebeneinander (`S01E001 - Titel.mkv` + `S01E001 - Titel [English Sub].mkv`).
   > Das Suffix ist gleichzeitig die Sprach-Kennung für inkrementelle Downloads und für das
   > gezielte Löschen. Zum Zusammenführen in Jellyfin siehe
   > [Mehrere Sprachen pro Serie](#mehrere-sprachen-pro-serie).
-
+  >
   > **Film-Benennung wechseln:** Einstellungen → Film-Benennung → Modus wählen → "Dateien jetzt umbenennen & verschieben". Die Migration ist transaktional – bei einem Abbruch können `.migrate_tmp`-Dateien beim nächsten Wechsel aufgeräumt werden. Wechsel in beide Richtungen möglich.
 
   ---
 
-  ## FAQ
+## FAQ
 
   **Q: Downloads funktionieren nicht / Timeouts**  
   A: ffmpeg installiert? Python 3.11+? Genug Speicherplatz? Logs im Download-Tab prüfen
@@ -712,11 +738,13 @@
   **Q: Separate Filmpfade einrichten?**  
   A: `anime_separate_movies: true` und/oder `serien_separate_movies: true` in `config.yaml` setzen und die entsprechenden Volumes einbinden.
 
-  ## ⚠️ Disclaimer
-  I provide this tool for educational and informational purposes only.
+## ⚠️ Disclaimer
+
+I provide this tool for educational and informational purposes only.
   You are solely responsible for how you use it.
   Any actions taken using this tool are entirely your own responsibility.
-  I do not condone or support illegal use.
+  I do not condone or support illegal use
+
   ---
 
   <p align="center">

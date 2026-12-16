@@ -17,7 +17,7 @@ from .config import get_download_path
 from .logger import debug, log
 # ffprobe-Funktionen liegen in media_probe.py – hier re-exportiert, damit
 # bestehende Aufrufer (from .file_manager import …) unverändert bleiben.
-from .media_probe import (  # noqa: F401
+from .media_probe import (  # noqa: F401  # pylint: disable=unused-import
     _SOURCE_TAG_PREFIX,
     _ffprobe_binary,
     _probe_duration,
@@ -80,7 +80,6 @@ def _episode_group_key(stem: str):
     episode = int(match.group("episode"))
     # Staffel 0 sind Filme – im Jellyfin-Modus heissen sie S00Exx statt Filmxx
     return ("film", episode) if season == 0 else ("episode", season, episode)
-
 
 
 def get_language_suffix(language: str) -> str:
@@ -458,7 +457,7 @@ def ensure_aniloader_txt(data_folder: str) -> None:
     die dann beim Start der Anwendung importiert werden.
     """
     aniloader_txt = Path(data_folder) / "AniLoader.txt"
-    
+
     if not aniloader_txt.exists():
         try:
             aniloader_txt.touch()

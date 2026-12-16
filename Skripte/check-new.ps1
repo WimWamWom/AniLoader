@@ -1,3 +1,7 @@
+# Konsolenskript: Write-Host ist fuer die farbige Statusausgabe gewollt.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Interaktives Konsolenskript mit farbiger Ausgabe')]
+param()
+
 Write-Host '=========================================' -ForegroundColor Cyan
 Write-Host 'AniLoader - Check New Episodes' -ForegroundColor Cyan
 Write-Host "Gestartet am: $(Get-Date)" -ForegroundColor Cyan
@@ -84,7 +88,7 @@ function Convert-UrlToEpisodeLabel {
     return $null
 }
 
-function Parse-DownloadedEpisodes {
+function ConvertFrom-DownloadedEpisodeLog {
     param([string]$LogContent)
 
     $episodes = New-Object System.Collections.Generic.List[string]
@@ -130,6 +134,7 @@ function Get-UniqueSeriesCount {
 }
 
 function New-DiscordFields {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Baut nur Objekte fuer die Discord-Nachricht, aendert keinen Systemzustand')]
     param([string[]]$Episodes)
 
     $grouped = [ordered]@{}
@@ -168,6 +173,7 @@ function New-DiscordFields {
 }
 
 function New-DiscordEmbeds {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Baut nur Objekte fuer die Discord-Nachricht, aendert keinen Systemzustand')]
     param(
         [string]$Title,
         [string]$Summary,
@@ -324,7 +330,7 @@ try {
 
     Write-Host "[DEBUG] Zeilen im Log: $(($logContent -split "`r?`n").Count)"
 
-    $parsedEpisodes = @(Parse-DownloadedEpisodes -LogContent $logContent)
+    $parsedEpisodes = @(ConvertFrom-DownloadedEpisodeLog -LogContent $logContent)
     $skippedCount = Get-LogMatchCount -LogContent $logContent -Pattern '\[SKIP\]'
     $errorCount = Get-LogMatchCount -LogContent $logContent -Pattern '\[ERROR\]'
     $newEpisodesCount = $parsedEpisodes.Count

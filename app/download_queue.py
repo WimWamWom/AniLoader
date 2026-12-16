@@ -20,9 +20,10 @@ from .logger import log
 
 
 def _dl():
-    """downloader spät holen – er importiert dieses Modul selbst (Re-Export)."""
+    """Modul downloader spät holen – es importiert dieses Modul selbst (Re-Export)."""
     from . import downloader
     return downloader
+
 
 _queue: List[Dict[str, Any]] = []
 _queue_lock = threading.RLock()

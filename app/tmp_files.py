@@ -14,6 +14,7 @@ from typing import List, Optional
 from .file_manager import _set_hidden_on_windows, build_episode_filename
 from .logger import log
 
+
 def get_tmp_path(base_download_path) -> Path:
     """
     Gibt das TMP-Verzeichnis für Staged-Downloads zurück.

@@ -22,7 +22,7 @@ import json
 import os
 import re
 import site
-import subprocess
+import subprocess  # nosec B404 – subprocess nur mit Argumentlisten, ohne Shell
 import sys
 import threading
 import time
@@ -128,7 +128,7 @@ def _is_user_install() -> bool:
 
 def _get_json(url: str, accept: str = "application/json") -> Any:
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "AniLoader-update-check"})
-    with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:  # noqa: S310 – feste https-URLs
+    with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:  # nosec B310 – nur http(s), Schema geprüft
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -489,7 +489,7 @@ def _update_worker(target: Optional[str] = None, source: str = "manual", pinned:
     log(f"[ANIWORLD-UPDATE] Starte Update (installiert: {before or 'unbekannt'}): {' '.join(cmd[1:])}")
     rc = -1
     try:
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # nosec B603 – feste Argumentliste, keine Shell
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -498,7 +498,8 @@ def _update_worker(target: Optional[str] = None, source: str = "manual", pinned:
             errors="replace",
         )
         deadline = time.monotonic() + _PIP_TIMEOUT
-        assert proc.stdout is not None
+        if proc.stdout is None:  # mit stdout=PIPE nie None – nur für den Typ-Checker
+            raise RuntimeError("pip-Prozess ohne stdout gestartet")
         for raw in proc.stdout:
             line = raw.rstrip()
             if line:

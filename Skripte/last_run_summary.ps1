@@ -1,3 +1,7 @@
+# Konsolenskript: Write-Host ist fuer die farbige Statusausgabe gewollt.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Interaktives Konsolenskript mit farbiger Ausgabe')]
+param()
+
 Write-Host '=========================================' -ForegroundColor Cyan
 Write-Host 'AniLoader - LastRun Auswertung' -ForegroundColor Cyan
 Write-Host "Gestartet am: $(Get-Date)" -ForegroundColor Cyan
@@ -95,7 +99,7 @@ function Convert-UrlToEpisodeLabel {
     return $null
 }
 
-function Parse-DownloadedEpisodes {
+function ConvertFrom-DownloadedEpisodeLog {
     param(
         [string]$LogContent,
         [bool]$GermanOnly = $false
@@ -172,6 +176,7 @@ function Get-DetectedMode {
 }
 
 function New-DiscordFields {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Baut nur Objekte fuer die Discord-Nachricht, aendert keinen Systemzustand')]
     param([string[]]$Episodes)
 
     $grouped = [ordered]@{}
@@ -210,6 +215,7 @@ function New-DiscordFields {
 }
 
 function New-DiscordEmbeds {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Baut nur Objekte fuer die Discord-Nachricht, aendert keinen Systemzustand')]
     param(
         [string]$Title,
         [string]$Summary,
@@ -356,9 +362,9 @@ try {
     Write-Host "Erkannter Modus: $mode"
 
     $parsedEpisodes = if ($mode -eq 'german') {
-        @(Parse-DownloadedEpisodes -LogContent $logContent -GermanOnly $true)
+        @(ConvertFrom-DownloadedEpisodeLog -LogContent $logContent -GermanOnly $true)
     } else {
-        @(Parse-DownloadedEpisodes -LogContent $logContent)
+        @(ConvertFrom-DownloadedEpisodeLog -LogContent $logContent)
     }
 
     $errorCount = Get-LogMatchCount -LogContent $logContent -Pattern '\[ERROR\]'

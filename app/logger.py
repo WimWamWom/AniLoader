@@ -101,13 +101,13 @@ def init_logger(data_folder: str) -> None:
         mod_time = last_run.stat().st_mtime
         timestamp = datetime.fromtimestamp(mod_time).strftime("%Y%m%d_%H%M%S")
         archived_log = logs_folder / f"run_{timestamp}.txt"
-        
+
         # Archivieren mit einem eindeutigen Namen, falls bereits existiert
         counter = 1
         while archived_log.exists():
             archived_log = logs_folder / f"run_{timestamp}_{counter}.txt"
             counter += 1
-        
+
         shutil.move(str(last_run), str(archived_log))
 
     # Neuen Lauf starten
@@ -149,7 +149,7 @@ def log(msg: str, level=None) -> None:
         # Web-View (split('\n')) mit einem \r – und Docker/Windows-Logs weichen ab.
         with open(last_run, "a", encoding="utf-8", newline="\n") as f:
             f.write(line + "\n")
-    except Exception:
+    except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
         pass
 
 
@@ -177,7 +177,7 @@ def get_log_from_offset(offset: int = 0) -> tuple:
                 all_lines = last_run.read_text(encoding="utf-8").splitlines()
                 total = len(all_lines)
                 return all_lines[max(0, offset):], total
-            except Exception:
+            except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
                 pass
     with _log_lock:
         snapshot = list(_run_log_lines)
@@ -289,7 +289,7 @@ def cleanup_old_logs(days: int = 7) -> int:
 
     removed_count = 0
     cutoff = time.time() - (days * 86400)
-    
+
     # Bereinige archivierte Log-Dateien aus data/logs/
     logs_folder = Path(_data_folder) / "logs"
     if logs_folder.exists():
@@ -304,7 +304,7 @@ def cleanup_old_logs(days: int = 7) -> int:
                         print(f"[LOG-ERROR] Konnte {log_file.name} nicht löschen: {e}")
         except Exception as e:
             print(f"[LOG-ERROR] cleanup logs folder: {e}")
-    
+
     return removed_count
 
 
@@ -384,24 +384,24 @@ def start_new_run() -> None:
     if _data_folder:
         logs_folder = Path(_data_folder) / "logs"
         logs_folder.mkdir(exist_ok=True)
-        
+
         last_run = Path(_data_folder) / "last_run.txt"
-        
+
         # Archiviere den aktuellen Log mit Timestamp (falls vorhanden)
         if last_run.exists() and last_run.stat().st_size > 0:
             # Timestamp aus der letzten Änderung der Datei erstellen
             mod_time = last_run.stat().st_mtime
             timestamp = datetime.fromtimestamp(mod_time).strftime("%Y%m%d_%H%M%S")
             archived_log = logs_folder / f"run_{timestamp}.txt"
-            
+
             # Archivieren mit einem eindeutigen Namen, falls bereits existiert
             counter = 1
             while archived_log.exists():
                 archived_log = logs_folder / f"run_{timestamp}_{counter}.txt"
                 counter += 1
-            
+
             shutil.move(str(last_run), str(archived_log))
-        
+
         # Neuen Lauf starten
         with open(last_run, "w", encoding="utf-8", newline="\n") as f:
             ts = time.strftime("[%Y-%m-%d %H:%M:%S]")

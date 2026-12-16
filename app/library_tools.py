@@ -375,12 +375,16 @@ def migrate_film_naming(cfg: dict, target_mode: str) -> dict:
         src_folder = "Filme"
         dst_folder = "Season 00"
         src_re = _RE_FILM_LOCAL
-        _make_ep_code = lambda n: f"S00E{n:03d}"
+
+        def _make_ep_code(n: int) -> str:
+            return f"S00E{n:03d}"
     else:
         src_folder = "Season 00"
         dst_folder = "Filme"
         src_re = _RE_FILM_JELLYFIN
-        _make_ep_code = lambda n: f"Film{n:02d}"
+
+        def _make_ep_code(n: int) -> str:
+            return f"Film{n:02d}"
 
     roots = _collect_film_roots(cfg)
     renamed = 0
@@ -419,7 +423,7 @@ def migrate_film_naming(cfg: dict, target_mode: str) -> dict:
                 if film_dir.exists() and not any(film_dir.iterdir()):
                     try:
                         film_dir.rmdir()
-                    except Exception:
+                    except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
                         pass
                 continue
 
@@ -476,7 +480,7 @@ def migrate_film_naming(cfg: dict, target_mode: str) -> dict:
                 if film_dir.exists() and not any(film_dir.iterdir()):
                     film_dir.rmdir()
                     log(f"[MIGRATE-CLEANUP] Leerer Ordner '{src_folder}' entfernt: {series_dir.name}")
-            except Exception:
+            except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
                 pass
 
     log(f"[MIGRATE] Migration abgeschlossen: {renamed} umbenannt, {skipped} übersprungen, {len(errors)} Fehler")

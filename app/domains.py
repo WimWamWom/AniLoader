@@ -90,7 +90,7 @@ _loading = False  # Schutz gegen Re-Entrance über load_config()
 
 
 def _clean_hosts(entry: Dict) -> List[str]:
-    """canonical + aliases als deduplizierte Hostliste (Reihenfolge bleibt)."""
+    """Hostliste aus canonical + aliases, dedupliziert (Reihenfolge bleibt)."""
     canonical = str(entry.get("canonical") or "").strip()
     aliases = [str(a).strip() for a in (entry.get("aliases") or []) if str(a).strip()]
 

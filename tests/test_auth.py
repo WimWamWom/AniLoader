@@ -97,7 +97,7 @@ def test_lockout_after_failures():
 def test_is_enabled_needs_user_and_password(cfg):
     assert auth.is_enabled(cfg)
     assert not auth.is_enabled(dict(cfg, enabled=False))
-    assert not auth.is_enabled(dict(cfg, password_hash=""))
+    assert not auth.is_enabled(dict(cfg, password_hash=""))  # nosec B106 – Testdaten/Testwerkzeug
     assert not auth.is_enabled(None)
 
 
@@ -112,12 +112,12 @@ def test_public_paths(path, public):
 def test_public_config_hides_hashes(cfg):
     cfg["api_key_hash"] = auth.hash_api_key("al_x")
     pub = auth.public_auth_config(cfg)
-    assert pub == {"enabled": True, "username": "wim", "has_password": True,
+    assert pub == {"enabled": True, "username": "wim", "has_password": True,  # nosec B105 – Testdaten/Testwerkzeug
                    "has_api_key": True, "session_days": 30}
 
 
 def test_validate_config_auth():
-    assert any("auth.enabled" in e for e in validate_config({"auth": {"enabled": True, "username": "", "password_hash": ""}}))
+    assert any("auth.enabled" in e for e in validate_config({"auth": {"enabled": True, "username": "", "password_hash": ""}}))  # nosec B105 – Testdaten
     assert not [e for e in validate_config({"auth": {"enabled": False}}) if e.startswith("auth")]
     assert any("session_days" in e for e in validate_config({"auth": {"session_days": 0}}))
 

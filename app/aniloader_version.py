@@ -20,7 +20,7 @@ import functools
 import json
 import os
 import re
-import subprocess
+import subprocess  # nosec B404 – subprocess nur mit Argumentlisten, ohne Shell
 import threading
 import urllib.error
 from datetime import datetime
@@ -72,7 +72,7 @@ def _git_describe(path: Path) -> Optional[str]:
     if not (path / ".git").exists():
         return None
     try:
-        out = subprocess.run(
+        out = subprocess.run(  # nosec B603 B607 – feste Argumentliste, keine Shell; Programm über PATH ist gewollt
             ["git", "-C", str(path), "describe", "--tags", "--always"],
             capture_output=True, text=True, timeout=5,
         )
@@ -172,7 +172,7 @@ def get_info() -> Dict[str, Any]:
 
 
 def check_now() -> Dict[str, Any]:
-    """GitHub sofort abfragen und Ergebnis speichern."""
+    """Sofort bei GitHub abfragen und Ergebnis speichern."""
     installed = installed_version()
     try:
         tag, error = fetch_latest_tag(), None

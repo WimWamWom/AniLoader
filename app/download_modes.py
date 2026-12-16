@@ -167,9 +167,7 @@ def _run_default(cfg: dict, data_folder: str, anime_list: Optional[List[Dict]] =
 
 
 def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
-    """
-    German Mode: Prüft fehlende deutsche Episoden und lädt diese nach.
-    """
+    """German Mode: Prüft fehlende deutsche Episoden und lädt diese nach."""
     log("[MODE] German – Deutsche Episoden nachladen")
     run_result: Dict[str, List[Dict[str, Any]]] = {"downloaded": [], "failed": []}
     anime_list = db.get_active_anime(data_folder)
@@ -398,9 +396,7 @@ def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
 
 
 def _run_new(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
-    """
-    New Mode: Prüft alle Serien auf neue Episoden seit dem letzten Download.
-    """
+    """New Mode: Prüft alle Serien auf neue Episoden seit dem letzten Download."""
     log("[MODE] New – Neue Episoden prüfen")
     run_result: Dict[str, List[Dict[str, Any]]] = {"downloaded": [], "failed": []}
     anime_list = db.get_active_anime(data_folder)

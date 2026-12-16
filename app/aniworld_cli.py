@@ -13,7 +13,7 @@ import os
 import platform
 import re
 import signal
-import subprocess
+import subprocess  # nosec B404 – subprocess nur mit Argumentlisten, ohne Shell
 import time
 from typing import Any, Dict, List, Optional
 
@@ -176,7 +176,7 @@ def _kill_process_tree(proc: subprocess.Popen, is_windows: bool) -> None:
 
     if is_windows:
         try:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607 – feste Argumentliste, keine Shell; Programm über PATH ist gewollt
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                 capture_output=True,
                 timeout=30,
@@ -245,7 +245,7 @@ def _run_process_group(
         # Eigene Session/Prozessgruppe, damit killpg den gesamten Baum trifft.
         popen_kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen(cmd, **popen_kwargs)
+    proc = subprocess.Popen(cmd, **popen_kwargs)  # nosec B603 – feste Argumentliste, keine Shell
 
     try:
         stdout_text, stderr_text = proc.communicate(timeout=timeout)
@@ -255,7 +255,7 @@ def _run_process_group(
         _kill_process_tree(proc, is_windows)
         try:
             proc.communicate(timeout=30)
-        except Exception:
+        except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
             pass
         raise
     except BaseException:
@@ -263,7 +263,7 @@ def _run_process_group(
         _kill_process_tree(proc, is_windows)
         try:
             proc.communicate(timeout=30)
-        except Exception:
+        except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
             pass
         raise
 

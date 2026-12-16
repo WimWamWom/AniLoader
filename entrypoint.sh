@@ -13,7 +13,7 @@ export DISPLAY=:99
 
 # Wait until Xvfb is ready before starting the app.
 XVFB_READY=0
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
     if xdpyinfo -display :99 >/dev/null 2>&1; then
         XVFB_READY=1
         break
@@ -37,7 +37,7 @@ echo "Xvfb started (PID $XVFB_PID, DISPLAY=:99)"
             Xvfb :99 -screen 0 1280x720x24 -nolisten tcp -ac &
             XVFB_PID=$!
             # Wait until the new instance is ready before continuing
-            for i in $(seq 1 20); do
+            for _ in $(seq 1 20); do
                 if xdpyinfo -display :99 >/dev/null 2>&1; then
                     echo "Xvfb restarted (PID $XVFB_PID)" >&2
                     break

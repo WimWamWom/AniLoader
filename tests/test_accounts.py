@@ -4,7 +4,7 @@ import pytest
 
 from app import config
 
-TOKEN = "eyJpdiI6IkFiQ2QrZWY9IiwidmFsdWUiOiJ4eXoifQ%3D%3D"
+TOKEN = "eyJpdiI6IkFiQ2QrZWY9IiwidmFsdWUiOiJ4eXoifQ%3D%3D"  # nosec B105 – Testdaten/Testwerkzeug
 
 
 def _cfg(aniworld="", serienstream=""):
@@ -94,7 +94,7 @@ def test_missing_account_keys_keep_stored_value_after_deep_merge():
 def test_account_env_only_for_matching_site():
     cfg = _cfg(aniworld=TOKEN, serienstream="sto")
     assert config.get_account_env(cfg, "aniworld") == {"ANIWORLD_ANIWORLD_REMEMBER_TOKEN": TOKEN}
-    assert config.get_account_env(cfg, "serienstream") == {"ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN": "sto"}
+    assert config.get_account_env(cfg, "serienstream") == {"ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN": "sto"}  # nosec B105 – Testdaten/Testwerkzeug
     assert len(config.get_account_env(cfg)) == 2
 
 

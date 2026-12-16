@@ -1,0 +1,50 @@
+# Konfiguration für Prospector (auch von Codacy genutzt, wenn in
+# Codacy → Code patterns → Prospector „Use configuration file“ aktiv ist).
+strictness: medium
+max-line-length: 159
+doc-warnings: true
+
+ignore-paths:
+  - old_Aniloader
+
+pylint:
+  # Pylint läuft in Codacy als eigenes Werkzeug – hier nicht doppelt melden.
+  run: false
+
+pycodestyle:
+  options:
+    max-line-length: 159
+  disable:
+    - W503   # Zeilenumbruch vor Operator ist PEP8-konform (neuere Empfehlung)
+
+mccabe:
+  options:
+    # Download-Modi und Dublettenerkennung sind bewusst lange Ablauf-Funktionen.
+    max-complexity: 25
+
+pydocstyle:
+  disable:
+    # Fehlende Docstrings: nur dort, wo sie etwas erklären (kein Zwang für jede Funktion).
+    - D100
+    - D101
+    - D102
+    - D103
+    - D104
+    - D105
+    - D106
+    - D107
+    # D203/D211 und D212/D213 schließen sich gegenseitig aus – Projektstil:
+    # Zusammenfassung in der Zeile nach den Anführungszeichen, keine Leerzeile vor Klassen-Docstring.
+    - D203
+    - D212
+    - D213
+    # Deutsche, mehrzeilige Zusammenfassungen; Satzzeichen/Imperativ-Regeln passen nicht.
+    - D205
+    - D400
+    - D401
+    - D415
+    # Google-Stil („Args:“/„Returns:“) statt NumPy-Unterstreichungen.
+    - D406
+    - D407
+    - D413
+    - D417

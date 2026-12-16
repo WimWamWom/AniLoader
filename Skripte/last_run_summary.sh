@@ -78,7 +78,7 @@ EOF
         else
             ((failed++))
             echo "[FEHLER] Discord Webhook fehlgeschlagen (HTTP $http_code)"
-            [ ! -z "$body" ] && echo "Response: $body"
+            [ -n "$body" ] && echo "Response: $body"
         fi
     done
     
@@ -129,7 +129,7 @@ send_discord_grouped_embed() {
         
         local series_escaped=$(json_escape "$series")
         local field_name="$series_escaped"
-        [ $ep_count -gt 1 ] && field_name="$series_escaped ($ep_count x)"
+        [ "$ep_count" -gt 1 ] && field_name="$series_escaped ($ep_count x)"
         
         local value=""
         for ep in "${ep_array[@]}"; do
@@ -156,7 +156,7 @@ send_discord_grouped_embed() {
     fields+="]"
     
     local description=$(json_escape "$summary")
-    [ ! -z "$error_info" ] && description+="\\n\\n$(json_escape "$error_info")"
+    [ -n "$error_info" ] && description+="\\n\\n$(json_escape "$error_info")"
     local title_escaped=$(json_escape "$title")
     
     local json_payload=$(cat <<EOF
@@ -185,7 +185,7 @@ EOF
         else
             ((failed++))
             echo "[FEHLER] Discord Webhook fehlgeschlagen (HTTP $http_code)"
-            [ ! -z "$body" ] && echo "Response: $body"
+            [ -n "$body" ] && echo "Response: $body"
         fi
     done
     
@@ -205,7 +205,6 @@ send_discord_multi_embed() {
     fi
     
     local -a all_episodes=("$@")
-    local total_episodes=${#all_episodes[@]}
     local MAX_FIELDS=25
     local MAX_CHARS=5800
     local MAX_FIELD_VALUE=1024
@@ -224,7 +223,6 @@ send_discord_multi_embed() {
         fi
     done
     
-    local total_series=${#series_episodes[@]}
     
     local embeds="["
     local current_fields="["
@@ -240,7 +238,7 @@ send_discord_multi_embed() {
         
         local series_escaped=$(json_escape "$series")
         local field_name="$series_escaped"
-        [ $ep_count -gt 1 ] && field_name="$series_escaped ($ep_count x)"
+        [ "$ep_count" -gt 1 ] && field_name="$series_escaped ($ep_count x)"
         
         local value=""
         for ep in "${ep_array[@]}"; do
@@ -307,7 +305,7 @@ send_discord_multi_embed() {
         fi
         
         # Fehler-Info im letzten Embed
-        if [ ! -z "$error_info" ]; then
+        if [ -n "$error_info" ]; then
             embed_desc+="\\n\\n$(json_escape "$error_info")"
         fi
         
@@ -339,13 +337,13 @@ send_discord_multi_embed() {
 # ============================================
 
 # Lade Logs entweder von API oder aus lokaler Datei
-if [ ! -z "$API_ENDPOINT" ]; then
+if [ -n "$API_ENDPOINT" ]; then
     echo "Lade Logs von API: $API_ENDPOINT/last_run"
     
     AUTH_PARAM=""
-    [ ! -z "$API_AUTH" ] && AUTH_PARAM="-u ${API_AUTH}"
+    [ -n "$API_AUTH" ] && AUTH_PARAM="-u ${API_AUTH}"
     
-    RAW_RESPONSE=$(curl -s ${AUTH_PARAM} "${API_ENDPOINT}/last_run" 2>/dev/null || echo "")
+    RAW_RESPONSE=$(curl -s "${AUTH_PARAM}" "${API_ENDPOINT}/last_run" 2>/dev/null || echo "")
     
     if [ -z "$RAW_RESPONSE" ]; then
         echo "[FEHLER] Keine Logs von API verfügbar."
@@ -406,7 +404,7 @@ if [ "$MODE" = "german" ]; then
         if [[ "$line" =~ \[DOWNLOAD\].*Versuche.*German.*Dub.*-\>[[:space:]]*(https?://[^[:space:]]+) ]]; then
             current_url="${BASH_REMATCH[1]}"
             current_is_german=true
-        elif [[ "$line" =~ \[VERIFY\].*wurde.*erfolgreich.*erstellt ]] && [ ! -z "$current_url" ] && [ "$current_is_german" = true ]; then
+        elif [[ "$line" =~ \[VERIFY\].*wurde.*erfolgreich.*erstellt ]] && [ -n "$current_url" ] && [ "$current_is_german" = true ]; then
             # Alte (/anime/stream/, /serie/stream/) und neue URL-Form; Filme: /staffel-0/episode-N == /filme/film-N
             url=$(echo "$current_url" | sed -E 's#/(anime|serie)/stream/#/\1/#; s#/staffel-0/episode-([0-9]+)#/filme/film-\1#')
             
@@ -416,8 +414,8 @@ if [ "$MODE" = "german" ]; then
                 episode="${BASH_REMATCH[3]}"
                 
                 series_name=$(echo "$series_slug" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) tolower(substr($i,2));}1')
-                season_padded=$(printf "%02d" $season)
-                episode_padded=$(printf "%02d" $episode)
+                season_padded=$(printf "%02d" "$season")
+                episode_padded=$(printf "%02d" "$episode")
                 
                 PARSED_EPISODES+=("$series_name S${season_padded}E${episode_padded}")
             elif [[ "$url" =~ /anime/([^/]+)/filme/film-([0-9]+) ]] || [[ "$url" =~ /serie/([^/]+)/filme/film-([0-9]+) ]]; then
@@ -438,7 +436,7 @@ else
     while IFS= read -r line; do
         if [[ "$line" =~ \[DOWNLOAD\].*Versuche.*-\>[[:space:]]*(https?://[^[:space:]]+) ]]; then
             current_url="${BASH_REMATCH[1]}"
-        elif [[ "$line" =~ \[VERIFY\].*wurde.*erfolgreich.*erstellt ]] && [ ! -z "$current_url" ]; then
+        elif [[ "$line" =~ \[VERIFY\].*wurde.*erfolgreich.*erstellt ]] && [ -n "$current_url" ]; then
             # Alte (/anime/stream/, /serie/stream/) und neue URL-Form; Filme: /staffel-0/episode-N == /filme/film-N
             url=$(echo "$current_url" | sed -E 's#/(anime|serie)/stream/#/\1/#; s#/staffel-0/episode-([0-9]+)#/filme/film-\1#')
             
@@ -448,8 +446,8 @@ else
                 episode="${BASH_REMATCH[3]}"
                 
                 series_name=$(echo "$series_slug" | sed 's/-/ /g' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) tolower(substr($i,2));}1')
-                season_padded=$(printf "%02d" $season)
-                episode_padded=$(printf "%02d" $episode)
+                season_padded=$(printf "%02d" "$season")
+                episode_padded=$(printf "%02d" "$episode")
                 
                 PARSED_EPISODES+=("$series_name S${season_padded}E${episode_padded}")
             elif [[ "$url" =~ /anime/([^/]+)/filme/film-([0-9]+) ]] || [[ "$url" =~ /serie/([^/]+)/filme/film-([0-9]+) ]]; then
@@ -498,7 +496,7 @@ fi
 echo "Fehler: $ERROR_COUNT"
 echo ""
 
-if [ $EPISODES_COUNT -gt 0 ]; then
+if [ "$EPISODES_COUNT" -gt 0 ]; then
     echo "Gefundene Episoden (gruppiert):"
     for episode in "${PARSED_EPISODES[@]}"; do
         echo "  - $episode"
@@ -547,7 +545,7 @@ if [ "$EPISODES_COUNT" -gt 0 ]; then
         fi
     else
         msg="$summary"
-        [ ! -z "$error_info" ] && msg+="
+        [ -n "$error_info" ] && msg+="
 
 ${error_info}"
         if send_discord_message "$msg" "3066993"; then

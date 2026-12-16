@@ -437,7 +437,13 @@ class AutomationManager:
                 filtered.append(item)
         return filtered
 
-    def _build_discord_payload(self, mode: str, downloaded: List[Dict[str, Any]], failed: List[Dict[str, Any]], hide_failed: bool = False) -> Optional[Dict[str, Any]]:
+    def _build_discord_payload(
+        self,
+        mode: str,
+        downloaded: List[Dict[str, Any]],
+        failed: List[Dict[str, Any]],
+        hide_failed: bool = False,
+    ) -> Optional[Dict[str, Any]]:
         now = datetime.now()
         footer_ts = now.strftime("%d.%m.%Y %H:%M")
 
@@ -537,7 +543,7 @@ class AutomationManager:
                 break
 
             total_episodes = sum(len(items) for items in grouped.values())
-            
+
             # Nur einen Header-Feld hinzufügen wenn Header nicht leer ist
             if header:
                 fields.append(

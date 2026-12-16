@@ -11,7 +11,7 @@ liefern alle Funktionen „unbekannt“ statt „defekt“.
 """
 
 import shutil
-import subprocess
+import subprocess  # nosec B404 – subprocess nur mit Argumentlisten, ohne Shell
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -31,7 +31,7 @@ def _read_source_tag(path: str, size: int, mtime_ns: int) -> Optional[str]:
     if not binary:
         return None
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # nosec B603 – feste Argumentliste, keine Shell
             [binary, "-v", "error", "-show_entries", "format_tags=comment",
              "-of", "default=noprint_wrappers=1:nokey=1", path],
             capture_output=True, text=True, timeout=30,
@@ -66,7 +66,7 @@ def _probe_duration(path: str, size: int, mtime_ns: int) -> Optional[float]:
     if not binary:
         return None
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # nosec B603 – feste Argumentliste, keine Shell
             [binary, "-v", "error", "-show_entries", "format=duration",
              "-of", "default=noprint_wrappers=1:nokey=1", path],
             capture_output=True, text=True, timeout=60,

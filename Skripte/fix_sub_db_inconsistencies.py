@@ -177,7 +177,7 @@ def apply_fixes(db_path: Path, issues: list, dry_run: bool) -> None:
             current_set = set(current_missing)
 
             to_add = []
-            for season, episode, ep_url in sorted(data["new_episodes"]):
+            for _season, _episode, ep_url in sorted(data["new_episodes"]):
                 if ep_url not in current_set:
                     to_add.append(ep_url)
                     current_set.add(ep_url)

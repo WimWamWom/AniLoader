@@ -41,7 +41,7 @@ def is_configured(cfg: dict) -> bool:
 
 def _request(method: str, url: str, api_key: str) -> Tuple[int, bytes]:
     req = urllib.request.Request(url, method=method, headers=_headers(api_key), data=b"" if method == "POST" else None)
-    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # noqa: S310 – vom Admin konfigurierte URL
+    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 – nur http(s), Schema geprüft
         return resp.status, resp.read()
 
 
@@ -53,7 +53,7 @@ def test_connection(url: str, api_key: str) -> Tuple[bool, str]:
     if not api_key:
         return False, "API-Key fehlt"
     try:
-        status, body = _request("GET", f"{url}/System/Info", api_key)
+        _status, body = _request("GET", f"{url}/System/Info", api_key)
         info = json.loads(body.decode("utf-8") or "{}")
         return True, f"Verbunden mit {info.get('ServerName') or 'Jellyfin'} (Version {info.get('Version') or '?'})"
     except urllib.error.HTTPError as e:

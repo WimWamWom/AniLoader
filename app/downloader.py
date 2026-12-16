@@ -93,6 +93,7 @@ _last_run_result: Dict[str, Any] = {
 # dezent, statt 130 Zeichen "=" als normale Logzeile zu rendern.
 _LOG_SEPARATOR = "─" * 72
 
+
 def _normalize_language_list(languages: List[str]) -> List[str]:
     """Normalisiert Sprachliste und entfernt Duplikate, Reihenfolge bleibt erhalten."""
     return normalize_language_list(languages or [])
@@ -376,7 +377,7 @@ def _download_episode(
                     episodes_db.record_present(data_folder, anime["id"], season, episode_num,
                                                lang, episode_url, present_file)
 
-            pending_languages = [l for l in target_languages if l not in present_languages]
+            pending_languages = [lang for lang in target_languages if lang not in present_languages]
             if not pending_languages:
                 log(f"[SKIP] Bereits vorhanden [{', '.join(target_languages)}]: {ep_label}")
                 return _result("skipped", languages=present_languages)
@@ -427,7 +428,7 @@ def _download_episode(
 
     # Zielsprachen auf die tatsächlich verfügbaren einschränken
     if ep_langs:
-        cascading_languages = [l for l in pending_languages if l in ep_langs]
+        cascading_languages = [lang for lang in pending_languages if lang in ep_langs]
     else:
         # Sprachen unbekannt → alle offenen Zielsprachen versuchen
         cascading_languages = list(pending_languages)
@@ -436,8 +437,8 @@ def _download_episode(
     # serienstream unterstützt kein English Sub
     if scraper.is_sto(episode_url):
         _sto_supported = {"German Dub", "German Sub", "English Dub"}
-        _removed = [l for l in cascading_languages if l not in _sto_supported]
-        cascading_languages = [l for l in cascading_languages if l in _sto_supported]
+        _removed = [lang for lang in cascading_languages if lang not in _sto_supported]
+        cascading_languages = [lang for lang in cascading_languages if lang in _sto_supported]
         if _removed:
             log(f"[LANG] serienstream: Nicht unterstützte Sprachen entfernt: {_removed}")
 
@@ -537,7 +538,7 @@ def _download_episode(
             break
 
     all_present = present_languages + downloaded_languages
-    missing_languages = [l for l in target_languages if l not in all_present]
+    missing_languages = [lang for lang in target_languages if lang not in all_present]
 
     if not downloaded_languages:
         log(f"[FAIL] {ep_label} – kein Download möglich (versucht: {failed_languages})")
@@ -689,7 +690,8 @@ def start_download(mode: str = "default", anime_id: Optional[int] = None) -> boo
 
 # ──────────────────────── Warteschlange (app/download_queue.py) ────────────────────────
 # Re-Export am Dateiende: download_queue importiert dieses Modul selbst.
-from .download_queue import (  # noqa: E402,F401 – öffentliche API von downloader
+# Öffentliche API von downloader (downloader.enqueue, downloader.get_queue …).
+from .download_queue import (  # noqa: E402,F401  # pylint: disable=unused-import,wrong-import-position
     _start_next_from_queue,
     clear_queue,
     enqueue,

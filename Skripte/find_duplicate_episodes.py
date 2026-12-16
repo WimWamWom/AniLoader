@@ -138,7 +138,7 @@ def _season_end(numbers) -> int:
 
 
 def _schema_name(path: Path, season_dir: Path, index: int, title: str) -> Path:
-    """"SxxEyyy - Titel [Suffix].ext" mit Staffel aus dem bisherigen Namen."""
+    """Zielname „SxxEyyy - Titel [Suffix].ext“ mit Staffel aus dem bisherigen Namen."""
     m = _RE_CODE.search(path.stem)
     season = m.group(1) if m else season_dir.name.split()[-1]
     suffix = get_language_suffix(detect_file_language(path))

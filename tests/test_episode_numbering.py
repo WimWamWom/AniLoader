@@ -119,7 +119,7 @@ def test_four_digit_codes_are_grouped():
 
 
 def test_source_tag_parsing(tmp_path, monkeypatch):
-    import subprocess
+    import subprocess  # nosec B404 – Testdaten/Testwerkzeug
 
     class P:
         stdout = "aniworld_episode_url=https://aniworld.to/anime/x/staffel-2/episode-1\n"

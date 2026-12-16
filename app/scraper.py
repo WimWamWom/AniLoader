@@ -39,13 +39,15 @@ from aniworld import (
 from aniworld import search as _aw_search
 
 from .logger import debug, log
-from .aniworld_session import (  # noqa: F401 – get_shared_session bewusst re-exportiert
+# get_shared_session wird bewusst re-exportiert (scraper.get_shared_session()).
+from .aniworld_session import (  # noqa: F401  # pylint: disable=unused-import
     install_session,
     available_labels,
     get_shared_session,
     is_available,
 )
-from .domains import (  # noqa: F401 – bewusst re-exportiert für bestehende Aufrufer
+# Bewusst re-exportiert für bestehende Aufrufer (scraper.normalize_series_url usw.).
+from .domains import (  # noqa: F401  # pylint: disable=unused-import
     ANIWORLD,
     SERIENSTREAM,
     canonical_host,
@@ -251,14 +253,14 @@ def get_season_numbers(url: str) -> List[int]:
         for season in series.seasons:
             try:
                 numbers.add(int(season.season_number))
-            except Exception:
+            except Exception:  # nosec B112 – kaputte Einträge überspringen ist gewollt
                 continue
         # AniWorld: Filme werden als season_number 0 geführt; absichern über has_movies.
         if is_aniworld(normalize_series_url(url)):
             try:
                 if getattr(series, "has_movies", False):
                     numbers.add(0)
-            except Exception:
+            except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
                 pass
         found = sorted(numbers)
         debug(f"[SCRAPER] Staffeln für {url}: {found}")

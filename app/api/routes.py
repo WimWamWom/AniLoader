@@ -31,7 +31,6 @@ from ..config import (
     mask_account_tokens,
     merge_account_tokens,
     get_data_folder,
-    get_download_path,
     get_film_naming_mode,
     load_config,
     save_config,
@@ -551,7 +550,7 @@ def _schedule_restart(delay: float = 1.5) -> None:
 def stop_scheduler_safely() -> None:
     try:
         automation.stop_scheduler()
-    except Exception:
+    except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
         pass
 
 
@@ -729,7 +728,7 @@ async def update_aniworld(request: Request):
         body = await request.json()
         if isinstance(body, dict):
             version = body.get("version")
-    except Exception:
+    except Exception:  # nosec B110 – Fehler hier bewusst ignoriert (best effort)
         pass
     if version is None:
         version = aniworld_updater._settings()["version"]
@@ -913,7 +912,7 @@ async def set_anime_languages(anime_id: int, request: Request):
             content={"status": "error", "message": "'languages' muss eine Liste sein"},
         )
 
-    invalid = [l for l in languages if l not in VALID_LANGUAGES]
+    invalid = [lang for lang in languages if lang not in VALID_LANGUAGES]
     if invalid:
         return JSONResponse(
             status_code=400,
@@ -1417,15 +1416,14 @@ async def last_run(
 async def get_archived_logs():
     """Liste aller archivierten Log-Dateien."""
     from ..config import get_data_folder, load_config
-    from pathlib import Path
-    
+
     cfg = load_config()
     data_folder = get_data_folder(cfg)
     logs_folder = Path(data_folder) / "logs"
-    
+
     if not logs_folder.exists():
         return {"archived_logs": []}
-    
+
     logs = []
     for log_file in sorted(logs_folder.glob("run_*.txt"), key=lambda x: x.stat().st_mtime, reverse=True):
         logs.append({
@@ -1433,7 +1431,7 @@ async def get_archived_logs():
             "timestamp": log_file.stat().st_mtime,
             "size": log_file.stat().st_size
         })
-    
+
     return {"archived_logs": logs}
 
 
@@ -1450,7 +1448,6 @@ async def get_archived_log_content(
     Ohne Parameter: kompletter Inhalt (rückwärtskompatibel).
     """
     from ..config import get_data_folder, load_config
-    from pathlib import Path
 
     # Sicherheitscheck: Nur run_*.txt Dateien erlauben
     if not filename.startswith("run_") or not filename.endswith(".txt"):
@@ -1463,15 +1460,15 @@ async def get_archived_log_content(
     cfg = load_config()
     data_folder = get_data_folder(cfg)
     log_file = Path(data_folder) / "logs" / filename
-    
+
     if not log_file.exists():
         raise HTTPException(status_code=404, detail="Log-Datei nicht gefunden")
-    
+
     try:
         content = log_file.read_text(encoding="utf-8")
         return {"filename": filename, "content": content}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Fehler beim Lesen der Datei: {e}")
+        raise HTTPException(status_code=500, detail=f"Fehler beim Lesen der Datei: {e}") from e
 
 
 # ──────────────────────── Episoden-Counts ────────────────────────
@@ -1498,10 +1495,10 @@ async def export_database():
     """Exportiert die komplette SQLite-Datenbank als Download."""
     data_folder = _data_folder()
     db_path = Path(data_folder) / "AniLoader.db"
-    
+
     if not db_path.exists():
         raise HTTPException(status_code=404, detail="Datenbank nicht gefunden")
-    
+
     return FileResponse(
         path=str(db_path),
         filename="AniLoader.db",
@@ -1515,17 +1512,17 @@ async def export_links():
     """Exportiert alle Links als AniLoader.txt Download."""
     data_folder = _data_folder()
     backup_path = Path(data_folder) / "AniLoader.txt.bak"
-    
+
     if not backup_path.exists():
         # Fallback: Erstelle AniLoader.txt.bak aus Datenbank
         try:
             db.regenerate_aniloader_backup(data_folder)
         except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Backup-Erstellung fehlgeschlagen: {e}")
-    
+            raise HTTPException(status_code=500, detail=f"Backup-Erstellung fehlgeschlagen: {e}") from e
+
     if not backup_path.exists():
         raise HTTPException(status_code=404, detail="Keine Links zum Export vorhanden")
-    
+
     return FileResponse(
         path=str(backup_path),
         filename="AniLoader.txt",

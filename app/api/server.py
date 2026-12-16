@@ -1,15 +1,11 @@
-"""
-AniLoader – FastAPI Server-Erstellung und -Konfiguration.
-"""
+"""AniLoader – FastAPI Server-Erstellung und -Konfiguration."""
 
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
 from ..automation import start_scheduler, stop_scheduler
 from .. import aniloader_version
@@ -51,18 +47,21 @@ async def lifespan(app: FastAPI):
         start_backfill_once(cfg, data_folder)
     except Exception as e:
         log(f"[SERVER-ERROR] Episoden-Einlesen konnte nicht starten: {e}")
-    
+
     # AniLoader.txt erstellen falls nicht vorhanden
     ensure_aniloader_txt(data_folder)
-    
+
     # AniLoader.txt importieren (wie im alten AniLoader)
     try:
         import_result = import_aniloader_txt(data_folder)
         if import_result["total_lines"] > 0:
-            log(f"[SERVER] AniLoader.txt Import: {import_result['imported']} importiert, {import_result['duplicates']} Duplikate, {import_result['errors']} Fehler")
+            log(
+                f"[SERVER] AniLoader.txt Import: {import_result['imported']} importiert, "
+                f"{import_result['duplicates']} Duplikate, {import_result['errors']} Fehler"
+            )
     except Exception as e:
         log(f"[SERVER-ERROR] AniLoader.txt Import fehlgeschlagen: {e}")
-    
+
     # Log-Bereinigung: einmal jetzt, danach periodisch im laufenden Betrieb.
     # Die Aufbewahrungsdauer wird bei jedem Durchlauf frisch gelesen, damit eine
     # Änderung in den Einstellungen ohne Neustart greift.
@@ -79,7 +78,7 @@ async def lifespan(app: FastAPI):
         return load_config().get("data", {}).get("backup_keep", 7)
 
     start_backup_scheduler(data_folder, _backup_keep)
-    
+
     log(f"[SERVER] AniLoader {aniloader_version.installed_label()} gestartet (Log-Level: {get_level_name()})")
 
     # Titel bei Start aktualisieren

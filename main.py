@@ -17,7 +17,7 @@ if __name__ == "__main__":
     port = cfg.get("server", {}).get("port", 5050)
     uvicorn.run(
         "main:app",
-        host="0.0.0.0",
+        host="0.0.0.0",  # nosec B104 – Docker/LAN-Betrieb, Bind-Adresse per Config
         port=port,
         reload=False,
         timeout_graceful_shutdown=2,

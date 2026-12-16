@@ -23,6 +23,8 @@
 // @connect      *
 // ==/UserScript==
 /* global GM, GM_cookie, GM_deleteValue, GM_getValue, GM_registerMenuCommand, GM_setValue, GM_xmlhttpRequest */
+// obj[key]-Zugriffe nutzen feste Schlüssel (Domains/Config) – kein Injection-Pfad.
+/* eslint-disable security/detect-object-injection */
 
 (function () {
     'use strict';
@@ -342,23 +344,23 @@
         let m;
         if (href.includes('aniworld.to')) {
             // Neu: /anime/<slug>/…  –  alt: /anime/stream/<slug>/…
-            m = href.match(/https:\/\/aniworld\.to\/anime\/(?:stream\/)?(?!stream(?:[\/?#]|$))([^\/?#]+)/);
+            m = href.match(/https:\/\/aniworld\.to\/anime\/(?:stream\/)?(?!stream(?:[/?#]|$))([^/?#]+)/);
             return m ? `https://aniworld.to/anime/${m[1]}` : null;
         }
         if (href.includes('s.to')) {
-            m = href.match(/https:\/\/s\.to\/serie\/(?:stream\/)?([^\/?#]+)/);
+            m = href.match(/https:\/\/s\.to\/serie\/(?:stream\/)?([^/?#]+)/);
             return m ? `https://s.to/serie/${m[1]}` : null;
         }
         if (href.includes('serienstream.to')) {
-            m = href.match(/https:\/\/serienstream\.to\/serie\/(?:stream\/)?([^\/?#]+)/);
+            m = href.match(/https:\/\/serienstream\.to\/serie\/(?:stream\/)?([^/?#]+)/);
             return m ? `https://serienstream.to/serie/${m[1]}` : null;
         }
         if (href.includes('serienstream.cx')) {
-            m = href.match(/https:\/\/serienstream\.cx\/serie\/(?:stream\/)?([^\/?#]+)/);
+            m = href.match(/https:\/\/serienstream\.cx\/serie\/(?:stream\/)?([^/?#]+)/);
             return m ? `https://serienstream.cx/serie/${m[1]}` : null;
         }
         if (href.includes('186.2.175.5')) {
-            m = href.match(/http:\/\/186\.2\.175\.5\/serie\/(?:stream\/)?([^\/?#]+)/);
+            m = href.match(/http:\/\/186\.2\.175\.5\/serie\/(?:stream\/)?([^/?#]+)/);
             return m ? `http://186.2.175.5/serie/${m[1]}` : null;
         }
         return null;
@@ -376,9 +378,9 @@
 
     function seriesKey(value) {
         const url = normalizeSeriesUrl(value || '');
-        let m = url.match(/^https:\/\/aniworld\.to\/anime\/(?:stream\/)?([^\/?#]+)/i);
+        let m = url.match(/^https:\/\/aniworld\.to\/anime\/(?:stream\/)?([^/?#]+)/i);
         if (m) return `aniworld:${m[1].toLowerCase()}`;
-        m = url.match(/^https:\/\/serienstream\.to\/serie\/([^\/?#]+)/i);
+        m = url.match(/^https:\/\/serienstream\.to\/serie\/([^/?#]+)/i);
         if (m) return `serienstream.to:${m[1].toLowerCase()}`;
         return null;
     }
@@ -490,7 +492,7 @@
                     if (autostartMode && autostartMode !== null) {
                         await apiPost('/start_download', { mode: 'default' });
                     }
-                } catch (configError) {
+                } catch {
                     // Config-Fehler ignorieren, kein Auto-Download
                     console.log('[AniLoader] Config nicht verfügbar, kein Auto-Download');
                 }

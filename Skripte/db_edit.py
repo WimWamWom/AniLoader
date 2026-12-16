@@ -146,13 +146,13 @@ def main() -> None:
     removed_languages = []
     if languages is not BEHALTEN:
         raw = [] if languages is DELETE else (languages or [])
-        invalid = [l for l in raw if l not in VALID_LANGUAGES]
+        invalid = [lang for lang in raw if lang not in VALID_LANGUAGES]
         if invalid:
             print(f"\n✗ Ungültige Sprachen: {invalid}\n  Erlaubt: {VALID_LANGUAGES}")
             sys.exit(1)
         new_languages = list(raw)
         current = db.parse_languages(row.get("languages"))
-        removed_languages = [l for l in current if l not in new_languages]
+        removed_languages = [lang for lang in current if lang not in new_languages]
 
     if not updates and new_languages is None:
         print("\nKeine Änderungen definiert (alle Felder auf BEHALTEN).")

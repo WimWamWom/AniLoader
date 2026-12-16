@@ -33,6 +33,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Dateien:** `check-new.sh`, `check-new.ps1`
 
 **Was es macht:**
+
 1. Prüft, ob AniLoader aktuell läuft (`/status`).
 2. Wartet bei Bedarf bis `MAX_WAIT_MINUTES`.
 3. Startet Download-Modus `new` über `/start_download`.
@@ -50,6 +51,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Dateien:** `check-german.sh`, `check-german.ps1`
 
 **Was es macht:**
+
 1. Prüft, ob AniLoader frei ist (`/status`) und wartet bei Bedarf.
 2. Startet Download-Modus `german` über `/start_download`.
 3. Wartet bis der Lauf abgeschlossen ist.
@@ -66,6 +68,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Dateien:** `last_run_summary.sh`, `last_run_summary.ps1`
 
 **Was es macht:**
+
 1. Holt Logs entweder von der API (`/last_run`) oder aus lokaler Datei.
 2. Erkennt den Modus automatisch (`german`, `new`, `default`, `check`).
 3. Ermittelt gefundene/geladene Episoden aus den Logzeilen.
@@ -81,6 +84,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Datei:** `db_edit.py`
 
 **Was es macht:**
+
 1. Lädt einen Datensatz über `ANIME_ID` aus der Datenbank.
 2. Zeigt den aktuellen Stand aller editierbaren Felder.
 3. Übernimmt nur Felder, die im Konfigurationsblock geändert wurden.
@@ -88,6 +92,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 5. Zeigt nach dem Speichern den aktualisierten Datensatz.
 
 **Besonderheit:**
+
 - `BEHALTEN` = Feld nicht ändern.
 - `DELETE` = Feld auf den jeweiligen Default zurücksetzen.
 
@@ -100,6 +105,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Datei:** `folder_name_check.py`
 
 **Was es macht:**
+
 1. Liest alle AniLoader-Einträge aus der Datenbank.
 2. Vergleicht `title` mit `folder_name`.
 3. Ignoriert typische Suffixe im Ordnernamen, z.B. Jahr/Zeitraum und IMDb-Block.
@@ -109,6 +115,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
    - abweichende Ordnernamen
 
 **Optionen:**
+
 - `--include-deleted`: nimmt gelöschte Einträge in die Prüfung auf.
 
 **Typischer Einsatz:** Qualitätscheck der Datenbank vor/ nach größeren Importen.
@@ -120,6 +127,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Datei:** `find_sub_db_inconsistencies.sh`
 
 **Was es macht:**
+
 1. Liest Medienpfade und DB-Pfad aus der `config.yaml`.
 2. Mappt Container-Pfade (`/app/...`) automatisch auf Host-Pfade via `docker inspect`.
 3. Durchsucht alle Serien-Ordner nach Dateien mit `[Sub]` im Namen.
@@ -128,6 +136,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 6. Schreibt einen detaillierten Report als Textdatei.
 
 **Optionen:**
+
 - Argument 1: Pfad zur `config.yaml` (Standard: `data/config.yaml`)
 - Argument 2: Pfad zur Report-Ausgabedatei (Standard: `data/sub_db_inconsistencies_<timestamp>.txt`)
 - Umgebungsvariable `ANILOADER_CONTAINER`: Name des Docker-Containers (Standard: `AniLoader`)
@@ -135,6 +144,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 **Typischer Einsatz:** einmalig oder nach größeren Änderungen am Dateibestand.
 
 **Ausführung:**
+
 ```bash
 bash find_sub_db_inconsistencies.sh /mnt/user/Docker/AniLoader/data/config.yaml
 ```
@@ -146,6 +156,7 @@ bash find_sub_db_inconsistencies.sh /mnt/user/Docker/AniLoader/data/config.yaml
 **Datei:** `fix_sub_db_inconsistencies.py`
 
 **Was es macht:**
+
 1. Liest den Report von `find_sub_db_inconsistencies.sh` ein.
 2. Rekonstruiert die fehlenden Episoden-URLs (analog zu `app/scraper.py`).
 3. Ergänzt diese URLs in `fehlende_deutsch_folgen` der betroffenen DB-Einträge.
@@ -153,12 +164,14 @@ bash find_sub_db_inconsistencies.sh /mnt/user/Docker/AniLoader/data/config.yaml
 5. Gibt eine Übersicht aller Änderungen aus (mit `--dry-run` ohne zu schreiben).
 
 **Optionen:**
+
 - `--db <pfad>`: DB-Pfad manuell angeben (wird sonst aus Report-Header gelesen)
 - `--dry-run`: Zeigt nur was geändert würde, ohne die DB zu schreiben
 
 **Typischer Einsatz:** direkt nach `find_sub_db_inconsistencies.sh` ausführen, danach AniLoader im German-Modus starten um die fehlenden Dubs nachzuladen.
 
 **Ausführung:**
+
 ```bash
 # Erst Dry-run zur Kontrolle
 python fix_sub_db_inconsistencies.py data/sub_db_inconsistencies_<timestamp>.txt --dry-run

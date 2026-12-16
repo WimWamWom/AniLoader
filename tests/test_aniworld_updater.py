@@ -97,7 +97,7 @@ def test_update_refused_while_download_running(state_file, fake_downloader):
 
 
 def test_update_rejects_invalid_version(state_file, fake_downloader):
-    ok, msg = upd.start_update("--index-url=http://evil")
+    ok, _msg = upd.start_update("--index-url=http://evil")
     assert ok is False
     assert upd.is_updating() is False
 

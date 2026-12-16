@@ -1,5 +1,20 @@
 /* AniLoader – Professional Dynamic UI */
 
+// Diese Funktionen werden aus dem HTML (onclick="…") bzw. aus generierten
+// HTML-Strings aufgerufen – für ESLint also „benutzt“.
+/* exported addCurrentOrigin, addFromSearch, addSelectedSeriesToFilter, checkAniloaderVersion,
+   checkAniworldVersion, clearAccountToken, closeEpisodesModal, copyLogToClipboard, createApiKey,
+   debouncedRenderLog, deleteAnime, deleteApiKey, dismissAniloaderHint, downloadSeries, exportDatabase,
+   exportLinks, hardDeleteAnime, loadSelectedLog, logout, migrateFilmNaming, onLanguageToggle,
+   openAniloaderSettings, openAniworldSettings, openEpisodesModal, openFolderPicker, openLanguagesModal,
+   openSeriesSelector, previewFolder, refreshJellyfin, removeQueueJob, restoreAnime, retryFailed,
+   saveAuthSettings, saveAutomationSettings, saveLanguages, saveLogSettings, savePermissions, saveSettings,
+   selectFolder, setLogLevel, sortDb, startDownload, stopDownload, testJellyfin, toggleAutoScroll,
+   toggleAutomationHistory, toggleDbOrder, triggerAutomation, updateAniworld */
+// security/detect-object-injection meldet jeden obj[key]-Zugriff; hier sind die
+// Schlüssel feste Konstanten oder Server-Antworten, kein Prototype-Pollution-Pfad.
+/* eslint-disable security/detect-object-injection */
+
 const API = '';  // Relativer Pfad (same origin)
 
 // ──────────────────────── Intervalle (anpassbar) ────────────────────────
@@ -27,6 +42,7 @@ async function api(path, opts = {}) {
   });
   if (res.status === 401 && !path.startsWith('/auth/')) {
     // Session abgelaufen / Login neu aktiviert → zur Anmeldung
+    // nosemgrep -- feste Login-URL, Pfad ist encodeURIComponent-kodiert
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
     throw new Error('Anmeldung erforderlich');
   }
@@ -214,7 +230,7 @@ function renderStatus(s) {
       badge.className = newClass;
       badge.style.animation = 'none';
       badge.offsetHeight;
-      badge.style.animation = 'fadeIn 0.3s ease-out';
+      badge.style.animation = 'fade-in 0.3s ease-out';
     }
 
     updateText('#dl-mode', s.mode || '–');
@@ -243,8 +259,6 @@ function renderStatus(s) {
     const epWrap = $('#dl-ep-progress-wrap');
     const epBar  = $('#dl-ep-progress-bar');
     if (totalSeasons > 0 && s.current_season != null) {
-      const sCur  = `S${String(s.current_season).padStart(2, '0')}`;
-      const eCur  = `E${String(curEp).padStart(3, '0')}`;
       const sMax  = `S${String(totalSeasons).padStart(2, '0')}`;
       const eMax  = totalEps > 0 ? `E${String(totalEps).padStart(3, '0')}` : '–––';
       updateText('#dl-ep-total', `von ${sMax}${eMax}`);
@@ -325,7 +339,7 @@ function updateText(sel, value) {
     el.textContent = str;
     el.style.animation = 'none';
     el.offsetHeight;
-    el.style.animation = 'fadeIn 0.25s ease-out';
+    el.style.animation = 'fade-in 0.25s ease-out';
   }
 }
 
@@ -399,7 +413,8 @@ function renderQueue(queue) {
     return;
   }
   wrap.style.display = '';
-  list.innerHTML = queue.map(j =>
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  list.innerHTML = /* nosemgrep */ queue.map(j =>
     `<li><span>${esc(j.title)}</span>
        <button class="db-btn db-btn-del" onclick="removeQueueJob(${j.id})" title="Aus der Warteschlange entfernen">✕</button></li>`
   ).join('');
@@ -424,10 +439,12 @@ async function loadHistory() {
     if (!list) return;
     const eps = data.episodes || [];
     if (!eps.length) {
-      list.innerHTML = `<div class="db-empty">${filter === 'failed' ? 'Keine fehlgeschlagenen Folgen 🎉' : 'Noch keine Downloads protokolliert'}</div>`;
+      // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+      list.innerHTML = /* nosemgrep */ `<div class="db-empty">${filter === 'failed' ? 'Keine fehlgeschlagenen Folgen 🎉' : 'Noch keine Downloads protokolliert'}</div>`;
       return;
     }
-    list.innerHTML = eps.map(e => {
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    list.innerHTML = /* nosemgrep */ eps.map(e => {
       const code = e.season === 0 ? `Film ${e.episode}` : `S${String(e.season).padStart(2,'0')}E${String(e.episode).padStart(3,'0')}`;
       const when = formatTimestamp(filter === 'failed' ? e.updated_at : e.downloaded_at);
       const extra = filter === 'failed'
@@ -444,10 +461,7 @@ async function loadHistory() {
   } catch (e) { /* ignore */ }
 }
 
-let _episodesModalId = null;
-
 async function openEpisodesModal(id) {
-  _episodesModalId = id;
   const modal = $('#episodes-modal');
   $('#ep-modal-title').textContent = dbTitlesById?.[id] || '';
   $('#ep-grid').innerHTML = '<div class="db-empty">Lade …</div>';
@@ -457,7 +471,8 @@ async function openEpisodesModal(id) {
     $('#ep-modal-title').textContent = data.title || '';
     const seasons = data.seasons || [];
     let anyFailed = false;
-    $('#ep-grid').innerHTML = seasons.length ? seasons.map(s => {
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    $('#ep-grid').innerHTML = /* nosemgrep */ seasons.length ? seasons.map(s => {
       const cells = s.episodes.map(ep => {
         if (ep.status === 'failed') anyFailed = true;
         const langs = Object.entries(ep.languages || {}).map(([l, st]) => `${LANG_SHORT[l] || l}: ${st}`).join(', ');
@@ -475,7 +490,6 @@ async function openEpisodesModal(id) {
 
 function closeEpisodesModal() {
   $('#episodes-modal').style.display = 'none';
-  _episodesModalId = null;
 }
 
 async function refreshLog() {
@@ -598,7 +612,7 @@ function renderLineHTML(p) {
     const cls = TAG_CLASSES[p.tag.toUpperCase()] || TAG_CLASSES[p.tag.split('-')[0]?.toUpperCase()] || 'tag-default';
     tagHtml = `<span class="log-tag ${cls}">${escH(p.tag)}</span>`;
   }
-  const msg = highlightMessage(p.message || '', p.tag);
+  const msg = highlightMessage(p.message || '');
   return `<div class="log-line">${ts}${tagHtml}<span class="log-msg">${msg}</span></div>`;
 }
 
@@ -643,7 +657,8 @@ function renderFormattedLog(forceFullRender = false) {
         })
       : _parsedLines;
 
-    container.innerHTML = display.map(renderLineHTML).join('')
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    container.innerHTML = /* nosemgrep */ display.map(renderLineHTML).join('')
       || '<span style="color:#666">Keine passenden Eintr\u00e4ge.</span>';
 
     if (!hasFilter) _renderedCount = _parsedLines.length;
@@ -651,7 +666,8 @@ function renderFormattedLog(forceFullRender = false) {
     // Inkrementell: nur neue Zeilen anhängen, DOM-Knoten bleiben unberührt
     const newLines = _parsedLines.slice(_renderedCount);
     if (newLines.length > 0) {
-      container.insertAdjacentHTML('beforeend', newLines.map(renderLineHTML).join(''));
+      // eslint-disable-next-line no-unsanitized/method -- dynamische Werte laufen durch esc()
+      container.insertAdjacentHTML('beforeend', /* nosemgrep */ newLines.map(renderLineHTML).join(''));
       _renderedCount = _parsedLines.length;
 
       // DOM-Cap: älteste Zeilen entfernen wenn Limit überschritten
@@ -674,7 +690,7 @@ function renderFormattedLog(forceFullRender = false) {
   updateLogStats(_parsedLines);
 }
 
-function highlightMessage(msg, tag) {
+function highlightMessage(msg) {
   let s = escH(msg);
 
   // 1. SxxExxx fett – VOR dem Dateinamen-Replace!
@@ -703,7 +719,8 @@ function updateLogStats(parsed) {
     else if (lv === 'dl') dls++;
   }
 
-  stats.innerHTML = `
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  stats.innerHTML = /* nosemgrep */ `
     <span class="log-stat-item"><span class="log-stat-dot" style="background:var(--text-muted)"></span> ${total} Zeilen</span>
     <span class="log-stat-item"><span class="log-stat-dot" style="background:var(--success)"></span> ${oks} Erfolg</span>
     <span class="log-stat-item"><span class="log-stat-dot" style="background:var(--primary)"></span> ${dls} Downloads</span>
@@ -1045,7 +1062,8 @@ function renderSearchResults(results) {
     return;
   }
 
-  container.innerHTML = results.map((r, i) => `
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  container.innerHTML = /* nosemgrep */ results.map((r, i) => `
     <div class="search-result fade-in" style="animation-delay:${i * 40}ms" data-url="${esc(r.url)}">
       <div class="search-poster-wrap">
         <div class="search-poster-placeholder"></div>
@@ -1151,7 +1169,8 @@ function renderDatabase(entries) {
     return;
   }
 
-  tbody.innerHTML = entries.map(e => {
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  tbody.innerHTML = /* nosemgrep */ entries.map(e => {
     const isDeleted = !!e.deleted;
     const ok  = '<span class="db-bool-yes">✔</span>';
     const no  = '<span class="db-bool-no">✘</span>';
@@ -1227,10 +1246,6 @@ function sortDb(col) {
   const btn = $('#db-order-btn');
   if (btn) btn.textContent = dbSortDir === 'ASC' ? '↑ Aufsteigend' : '↓ Absteigend';
   loadDatabase();
-}
-
-function queueAdd(id) {
-  downloadSeries(id).catch(() => {});
 }
 
 async function deleteAnime(id) {
@@ -1323,7 +1338,8 @@ async function openLanguagesModal(id) {
   }
   langModalInitial = current.slice();
 
-  $('#lang-options').innerHTML = LANG_ALL.map((lang, idx) => `
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  $('#lang-options').innerHTML = /* nosemgrep */ LANG_ALL.map((lang, idx) => `
     <label class="lang-option" for="lang-cb-${idx}">
       <input type="checkbox" id="lang-cb-${idx}" ${current.includes(lang) ? 'checked' : ''}
              onchange="onLanguageToggle()">
@@ -1384,7 +1400,8 @@ async function onLanguageToggle() {
     if (stale()) return;
 
     if (res.status === 'error') {
-      preview.innerHTML = `<div class="lang-preview-error">⚠ ${esc(res.message || 'Vorschau fehlgeschlagen')}</div>`;
+      // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+      preview.innerHTML = /* nosemgrep */ `<div class="lang-preview-error">⚠ ${esc(res.message || 'Vorschau fehlgeschlagen')}</div>`;
       return;
     }
 
@@ -1399,14 +1416,16 @@ async function onLanguageToggle() {
       : 'Andere Sprachversionen und Serien bleiben unberührt.';
 
     if (!files.length) {
-      preview.innerHTML = `
+      // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+      preview.innerHTML = /* nosemgrep */ `
         <div class="lang-preview-head">🗑 ${esc(head)}</div>
         <div class="lang-preview-empty">Keine passenden Dateien auf der Platte gefunden.</div>
         ${errors.map(er => `<div class="lang-preview-error">⚠ ${esc(er)}</div>`).join('')}`;
       return;
     }
 
-    preview.innerHTML = `
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    preview.innerHTML = /* nosemgrep */ `
       <div class="lang-preview-head">
         🗑 <strong>${files.length}</strong> Datei(en) werden gelöscht (${esc(head)})
       </div>
@@ -1641,7 +1660,8 @@ async function migrateFilmNaming() {
 
 function renderLanguages(langs) {
   const list = $('#lang-list');
-  list.innerHTML = langs.map((l, i) => `
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  list.innerHTML = /* nosemgrep */ langs.map((l, i) => `
     <li class="lang-item" draggable="true" data-index="${i}">
       <span class="grip">☰</span>
       <span>${i + 1}. ${esc(l)}</span>
@@ -2193,7 +2213,8 @@ function renderAutomationFilterTiles(mode, type) {
     return;
   }
 
-  wrap.innerHTML = list.map(item => `
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  wrap.innerHTML = /* nosemgrep */ list.map(item => `
     <span class="automation-filter-tile">
       <span class="automation-filter-tile-label" title="${esc(item)}">${esc(item)}</span>
       <button type="button" class="automation-filter-remove" data-mode="${esc(mode)}" data-type="${esc(type)}" data-title="${esc(item)}" aria-label="${esc(item)} entfernen">×</button>
@@ -2325,7 +2346,8 @@ async function loadAutomationHistory() {
       return;
     }
 
-    tbody.innerHTML = history.map(item => `
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    tbody.innerHTML = /* nosemgrep */ history.map(item => `
       <tr>
         <td>${esc(item.timestamp || '–')}</td>
         <td>${esc(item.mode || '–')}</td>
@@ -2409,7 +2431,8 @@ async function loadSeriesList() {
     const selectedList = state[currentSeriesType || 'whitelist'] || [];
     const selectedSet = new Set(selectedList.map(v => String(v || '').trim().toLowerCase()));
 
-    seriesList.innerHTML = allSeries.map((title, idx) => {
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    seriesList.innerHTML = /* nosemgrep */ allSeries.map((title, idx) => {
       const isChecked = selectedSet.has(String(title).toLowerCase());
       return `
         <div class="series-item">
@@ -2470,7 +2493,7 @@ function showMsg(sel, text, type) {
   el.style.display = 'inline-block';
   el.style.animation = 'none';
   el.offsetHeight; // trigger reflow
-  el.style.animation = 'fadeIn 0.2s ease-out';
+  el.style.animation = 'fade-in 0.2s ease-out';
   clearTimeout(el._hideTimer);
   el._hideTimer = setTimeout(() => {
     el.style.opacity = '0';
@@ -2552,7 +2575,7 @@ async function browseTo(path) {
     $('#folder-current-path').textContent = _folderPickerPath || '(Root)';
 
     // Breadcrumb rendern
-    renderBreadcrumb(data.path, data.parent);
+    renderBreadcrumb(data.path);
 
     // Ordnerliste rendern
     if (!data.dirs || !data.dirs.length) {
@@ -2578,10 +2601,12 @@ async function browseTo(path) {
       </li>`;
     }
 
-    listEl.innerHTML = html;
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    listEl.innerHTML = /* nosemgrep */ html;
 
   } catch (e) {
-    listEl.innerHTML = `<li class="folder-empty" style="color:var(--danger)">Fehler: ${esc(e.message || 'Unbekannt')}</li>`;
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    listEl.innerHTML = /* nosemgrep */ `<li class="folder-empty" style="color:var(--danger)">Fehler: ${esc(e.message || 'Unbekannt')}</li>`;
   }
 }
 
@@ -2590,7 +2615,7 @@ function previewFolder(path) {
   $('#folder-current-path').textContent = path;
 }
 
-function renderBreadcrumb(fullPath, parent) {
+function renderBreadcrumb(fullPath) {
   const bc = $('#folder-breadcrumb');
   if (!fullPath) {
     bc.innerHTML = '<span onclick="browseTo(\'\')">🖥️ Computer</span>';
@@ -2599,7 +2624,6 @@ function renderBreadcrumb(fullPath, parent) {
 
   // Pfad in Teile zerlegen
   const isWindows = fullPath.includes('\\');
-  const sep = isWindows ? '\\' : '/';
   const parts = fullPath.split(/[/\\]/).filter(Boolean);
 
   let html = `<span onclick="browseTo('')">🖥️</span><span class="sep">/</span>`;
@@ -2616,7 +2640,8 @@ function renderBreadcrumb(fullPath, parent) {
     if (!isLast) html += '<span class="sep">/</span>';
   }
 
-  bc.innerHTML = html;
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  bc.innerHTML = /* nosemgrep */ html;
 }
 
 // Für JS-String-Literale in Inline-Handlern (onclick="browseTo('…')"):
@@ -2716,8 +2741,6 @@ async function loadAniworldVersion() {
   }
 }
 
-let _aniworldInfo = null;
-
 function _renderAniworldVersionSelect(info) {
   const select = $('#cfg-aw-version');
   if (!select) return;
@@ -2743,7 +2766,6 @@ function _renderAniworldVersionSelect(info) {
 
 function renderAniworld(info) {
   if (!info) return;
-  _aniworldInfo = info;
   const update = info.update || {};
   const running = !!update.running;
 

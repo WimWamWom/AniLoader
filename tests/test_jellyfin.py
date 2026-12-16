@@ -20,14 +20,19 @@ def server():
         def do_GET(self):
             calls.append(("GET", self.path))
             if not self._ok():
-                self.send_response(401); self.end_headers(); return
+                self.send_response(401)
+                self.end_headers()
+                return
             body = json.dumps({"ServerName": "Wohnzimmer", "Version": "10.10.0"}).encode()
-            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
             self.wfile.write(body)
 
         def do_POST(self):
             calls.append(("POST", self.path))
-            self.send_response(204 if self._ok() else 401); self.end_headers()
+            self.send_response(204 if self._ok() else 401)
+            self.end_headers()
 
         def log_message(self, *a):
             pass
@@ -40,8 +45,10 @@ def server():
 
 
 def test_test_connection(server, monkeypatch):
-    monkeypatch.delenv("HTTP_PROXY", raising=False); monkeypatch.delenv("http_proxy", raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1"); monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("http_proxy", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
     url, _ = server
     ok, msg = jellyfin.test_connection(url + "/", "key123")
     assert ok and "Wohnzimmer" in msg
@@ -51,7 +58,8 @@ def test_test_connection(server, monkeypatch):
 
 
 def test_refresh_only_when_configured_and_new(server, monkeypatch):
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1"); monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
     url, calls = server
     cfg = {"jellyfin": {"enabled": True, "url": url, "api_key": "key123"}}
     assert jellyfin.refresh_after_run(cfg, 0) is None

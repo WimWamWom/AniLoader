@@ -63,11 +63,14 @@ def test_detect_unknown_without_sources(tmp_path, monkeypatch):
 
 def test_detect_from_git_repo(tmp_path, monkeypatch):
     import shutil
-    import subprocess
+    import subprocess  # nosec B404 – Testdaten/Testwerkzeug
 
     if not shutil.which("git"):
         pytest.skip("git nicht installiert")
-    run = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)
+
+    def run(*a):
+        return subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)  # nosec B603 B607 – Testwerkzeug
+
     run("init", "-q")
     run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "a")
     run("tag", "v1.4.0")

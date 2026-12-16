@@ -106,8 +106,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # (ab AniWorld-Downloader v5.8.0). Leer = kein Konto / Wert aus der
     # Umgebung (env_file) verwenden. Wie ein Passwort behandeln!
     "accounts": {
-        "aniworld_remember_token": "",
-        "serienstream_remember_token": "",
+        "aniworld_remember_token": "",  # nosec B105 – leerer Standardwert/Platzhalter, kein Passwort
+        "serienstream_remember_token": "",  # nosec B105 – leerer Standardwert/Platzhalter, kein Passwort
     },
     # Jellyfin-Bibliothek nach neuen Downloads scannen lassen (app/jellyfin.py).
     # api_key wird in GET /config maskiert.
@@ -131,7 +131,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "auth": {
         "enabled": False,
         "username": "",
-        "password_hash": "",
+        "password_hash": "",  # nosec B105 – leerer Standardwert/Platzhalter, kein Passwort
         "api_key_hash": "",
         "session_days": 30,
     },
@@ -155,6 +155,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "level": "info",
     },
 }
+
 
 def min_duration_seconds_for(cfg: dict, series_url: str, is_film: bool = False) -> float:
     """Mindestlaufzeit in Sekunden für eine Serie (0 = nicht prüfen).
@@ -217,7 +218,7 @@ ACCOUNT_TOKEN_SETTINGS: Dict[str, Dict[str, str]] = {
 # Wird statt eines gespeicherten Tokens an den Browser geschickt. Enthält '*',
 # das in einem gültigen Token nie vorkommt → kommt dieser Wert per POST zurück,
 # bleibt der gespeicherte Token unverändert.
-TOKEN_MASK = "********"
+TOKEN_MASK = "********"  # nosec B105 – leerer Standardwert/Platzhalter, kein Passwort
 _TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/%=\-]+")  # wie in der aniworld-Library
 _TOKEN_MAX_LEN = 4096
 

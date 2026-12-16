@@ -1,7 +1,7 @@
 """Tests für die Mindestlaufzeit-Prüfung (ffprobe) und ihre Ausnahmen."""
 
 import shutil
-import subprocess
+import subprocess  # nosec B404 – Testdaten/Testwerkzeug
 
 import pytest
 
@@ -66,7 +66,7 @@ def test_duration_problem_short_and_unreadable(tmp_path, monkeypatch):
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="ffmpeg fehlt")
 def test_real_ffprobe_duration(tmp_path):
     out = tmp_path / "S01E001 - Test.mkv"
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607 – Testdaten/Testwerkzeug
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
          "-t", "3", str(out)],
         check=True,
