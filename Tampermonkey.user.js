@@ -22,6 +22,7 @@
 // @grant        GM.cookie
 // @connect      *
 // ==/UserScript==
+/* global GM, GM_cookie, GM_deleteValue, GM_getValue, GM_registerMenuCommand, GM_setValue, GM_xmlhttpRequest */
 
 (function () {
     'use strict';

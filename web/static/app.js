@@ -969,10 +969,11 @@ async function saveLogSettings() {
   }
 }
 
+// Alias: escH() war eine eigene Kopie von esc() ohne Quote-Escaping. In
+// highlightMessage() landet der escapte Text u. a. in href="…" – ein " in
+// einer geloggten URL hätte dort aus dem Attribut ausbrechen können.
 function escH(str) {
-  const div = document.createElement('div');
-  div.textContent = str || '';
-  return div.innerHTML;
+  return esc(str);
 }
 
 // ──────────────────────── Hinzufügen Tab ────────────────────────
@@ -1200,7 +1201,7 @@ function renderDatabase(entries) {
     return `<tr class="${isDeleted ? 'db-row-deleted' : ''}">
       <td class="db-nr">${e.id}</td>
       <td class="db-title">${deletedBadge}${esc(e.title || '–')}</td>
-      <td class="db-url"><a class="db-url-link" href="${e.url}" target="_blank" rel="noreferrer" title="${e.url}">${esc(displayUrl)}</a></td>
+      <td class="db-url"><a class="db-url-link" href="${esc(e.url)}" target="_blank" rel="noreferrer" title="${esc(e.url)}">${esc(displayUrl)}</a></td>
       <td class="db-labeled" data-label="Komplett" style="text-align:center">${komplett}</td>
       <td class="db-labeled" data-label="DE" style="text-align:center">${deKomp}</td>
       <td class="db-langs" style="text-align:center">
@@ -1643,7 +1644,7 @@ function renderLanguages(langs) {
   list.innerHTML = langs.map((l, i) => `
     <li class="lang-item" draggable="true" data-index="${i}">
       <span class="grip">☰</span>
-      <span>${i + 1}. ${l}</span>
+      <span>${i + 1}. ${esc(l)}</span>
     </li>
   `).join('');
 
@@ -2454,10 +2455,11 @@ function addSelectedSeriesToFilter() {
 
 // ──────────────────────── Hilfsfunktionen ────────────────────────
 
+// HTML-Escaping für Text UND Attributwerte (auch " und ', sonst kann ein
+// Wert wie  x" onmouseover="…  aus einem Attribut ausbrechen).
 function esc(str) {
-  const div = document.createElement('div');
-  div.textContent = str || '';
-  return div.innerHTML;
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(str ?? '').replace(/[&<>"']/g, ch => map[ch]);
 }
 
 function showMsg(sel, text, type) {
@@ -2617,8 +2619,11 @@ function renderBreadcrumb(fullPath, parent) {
   bc.innerHTML = html;
 }
 
+// Für JS-String-Literale in Inline-Handlern (onclick="browseTo('…')"):
+// erst JS-escapen, dann HTML-escapen, weil der Browser das Attribut vor dem
+// JS-Parsen HTML-dekodiert.
 function escAttr(str) {
-  return (str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return esc(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
 }
 
 // ──────────────────────── Init ────────────────────────

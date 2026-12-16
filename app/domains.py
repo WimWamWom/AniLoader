@@ -170,7 +170,7 @@ def get_domains(force_reload: bool = False) -> Dict[str, Dict]:
 def reload_domains() -> None:
     """Cache verwerfen – nach dem Speichern der Konfiguration aufrufen."""
     get_domains(force_reload=True)
-    log(f"[DOMAINS] Registry neu geladen: "
+    log("[DOMAINS] Registry neu geladen: "
         + " | ".join(f"{p}={', '.join(e['hosts'])}" for p, e in (_cache or {}).items()))
 
 
