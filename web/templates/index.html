@@ -273,11 +273,11 @@
   <div class="card">
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
       <h3 style="margin-bottom:0;">Logs</h3>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <label style="display:flex; align-items:center; gap:4px; font-size:0.85em; color:var(--text-muted); cursor:pointer;">
+      <div class="log-toolbar" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label style="display:flex; align-items:center; gap:4px; font-size:0.85em; color:var(--text-muted); cursor:pointer; white-space:nowrap;">
           <input type="checkbox" id="log-autoscroll" checked onchange="toggleAutoScroll()"> Auto-Scroll
         </label>
-        <label style="display:flex; align-items:center; gap:4px; font-size:0.85em; color:var(--text-muted); cursor:pointer;">
+        <label style="display:flex; align-items:center; gap:4px; font-size:0.85em; color:var(--text-muted); cursor:pointer; white-space:nowrap;">
           <input type="checkbox" id="log-auto-refresh" checked onchange="toggleLogAutoRefresh()"> Auto-Refresh
         </label>
         <button class="btn btn-secondary btn-sm" onclick="refreshFullLog()" title="Jetzt aktualisieren">⟳ Aktualisieren</button>

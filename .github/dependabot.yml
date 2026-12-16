@@ -1,0 +1,35 @@
+# Dependabot prüft wöchentlich auf neue Versionen und öffnet dafür Pull Requests.
+# Die Tests laufen auf jedem PR; übernommen wird nur, was du selbst mergst.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    ignore:
+      # aniworld wird über den Update-Knopf in der Web-UI aktualisiert.
+      - dependency-name: "aniworld"
+    groups:
+      python-pakete:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    ignore:
+      # Python-Minor-Wechsel (3.11 -> 3.12) nur bewusst von Hand.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]

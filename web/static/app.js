@@ -435,7 +435,7 @@ async function loadHistory() {
         : '';
       return `<div class="history-row">
         <span class="history-when">${esc(when)}</span>
-        <a href="#" onclick="openEpisodesModal(${e.anime_id}); return false;">${esc(e.title || '')}</a>
+        <a href="#" class="history-title" onclick="openEpisodesModal(${e.anime_id}); return false;">${esc(e.title || '')}</a>
         <span class="history-code">${code}</span>
         <span class="db-lang-chip">${esc(LANG_SHORT[e.language] || e.language || '–')}</span>
         ${extra}
@@ -1124,6 +1124,18 @@ async function loadDatabase() {
   }
 }
 
+// Eintrag aus fehlende_deutsch_folgen kurz darstellen: gespeichert werden
+// Folgen-URLs (…/staffel-8/episode-16 → S08E016, …/filme/film-3 → Film 3),
+// ältere Einträge können reine Nummern sein.
+function formatMissingEpisode(ep) {
+  const s = String(ep);
+  const m = s.match(/staffel-(\d+)\/episode-(\d+)/);
+  if (m) return `S${m[1].padStart(2,'0')}E${m[2].padStart(3,'0')}`;
+  const f = s.match(/film-(\d+)/);
+  if (f) return `Film ${f[1]}`;
+  return /^\d+$/.test(s) ? `E${s.padStart(3,'0')}` : s;
+}
+
 function renderDatabase(entries) {
   const tbody = $('#db-tbody');
   const countEl = $('#db-count');
@@ -1159,7 +1171,7 @@ function renderDatabase(entries) {
       missing = JSON.parse(e.fehlende_deutsch_folgen || '[]');
       if (missing.length > 0) {
         if (missing.length <= 3) {
-          fehlendeDE = missing.map(ep => `E${String(ep).padStart(3,'0')}`).join(', ');
+          fehlendeDE = missing.map(formatMissingEpisode).join(', ');
         } else {
           fehlendeDE = `${missing.length} Episoden`;
         }
@@ -1187,18 +1199,18 @@ function renderDatabase(entries) {
 
     return `<tr class="${isDeleted ? 'db-row-deleted' : ''}">
       <td class="db-nr">${e.id}</td>
-      <td>${deletedBadge}${esc(e.title || '–')}</td>
-      <td><a class="db-url-link" href="${e.url}" target="_blank" rel="noreferrer" title="${e.url}">${esc(displayUrl)}</a></td>
-      <td style="text-align:center">${komplett}</td>
-      <td style="text-align:center">${deKomp}</td>
-      <td style="text-align:center">
+      <td class="db-title">${deletedBadge}${esc(e.title || '–')}</td>
+      <td class="db-url"><a class="db-url-link" href="${e.url}" target="_blank" rel="noreferrer" title="${e.url}">${esc(displayUrl)}</a></td>
+      <td class="db-labeled" data-label="Komplett" style="text-align:center">${komplett}</td>
+      <td class="db-labeled" data-label="DE" style="text-align:center">${deKomp}</td>
+      <td class="db-langs" style="text-align:center">
         <button class="db-lang-btn" onclick="openLanguagesModal(${e.id})"
                 title="Gewünschte Sprachen bearbeiten">${langChips}</button>
       </td>
-      <td class="db-missing-de" title="${esc(JSON.stringify(missing || []))}">${esc(fehlendeDE)}</td>
-      <td class="db-se">${se}</td>
-      <td style="text-align:center">${film || '–'}</td>
-      <td><div class="db-actions">${actionBtns}</div></td>
+      <td class="db-missing-de db-labeled" data-label="Fehlende DE" title="${esc(JSON.stringify(missing || []))}">${esc(fehlendeDE)}</td>
+      <td class="db-se db-labeled" data-label="Stand">${se}</td>
+      <td class="db-labeled" data-label="Filme" style="text-align:center">${film || '–'}</td>
+      <td class="db-action-cell"><div class="db-actions">${actionBtns}</div></td>
     </tr>`;
   }).join('');
 }

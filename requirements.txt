@@ -1,11 +1,15 @@
-fastapi>=0.115.0
-jinja2>=3.1.2
-uvicorn[standard]>=0.30.0
-pyyaml>=6.0
-niquests>=3.0.0
-beautifulsoup4>=4.12.0
-lxml>=5.0.0
-python-multipart>=0.0.5
-croniter>=2.0.5
-patchright>=1.50.0
+# Feste Versionen: Builds bleiben reproduzierbar. Dependabot (.github/dependabot.yml)
+# schlägt neue Versionen wöchentlich als Pull Request vor.
+fastapi==0.168.1
+jinja2==3.1.6
+uvicorn[standard]==0.57.0
+pyyaml==6.0.5
+niquests==3.21.5
+beautifulsoup4==4.15.0
+lxml==6.2.1
+python-multipart==0.0.34
+croniter==8.0.0
+patchright==1.64.4
+# Bewusst ohne feste Version: der Update-Knopf in der Web-UI aktualisiert aniworld
+# im laufenden Container (siehe app/aniworld_updater.py).
 aniworld

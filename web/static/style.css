@@ -1226,6 +1226,16 @@ input::placeholder { color: var(--text-muted); }
   transition: all 0.15s;
 }
 
+.db-btn:not(.db-btn-del):not(.db-btn-restore):not(.db-btn-hard-del) {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text);
+}
+.db-btn:not(.db-btn-del):not(.db-btn-restore):not(.db-btn-hard-del):hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .db-btn-del {
   background: rgba(248,81,73,0.12);
   border-color: rgba(248,81,73,0.3);
@@ -2044,10 +2054,9 @@ input[type="checkbox"] {
   /* Log */
   .log-formatted { max-height: calc(100vh - 260px); }
 
-  /* DB-Tabelle: kompaktere Darstellung, unwichtige Spalten ausblenden */
-  .db-table { font-size: 0.78em; }
-  .db-table thead th, .db-table tbody td { padding: 7px 8px; }
-  .db-col-url, .db-col-missing-de { display: none; }
+  /* Automation-Verlauf: kompaktere Tabelle (DB-Tabelle → Karten, siehe unten) */
+  .automation-history-table { font-size: 0.78em; }
+  .automation-history-table thead th, .automation-history-table tbody td { padding: 7px 8px; }
 
   /* Search-Poster kleiner */
   .search-poster-wrap { width: 36px; height: 52px; }
@@ -2110,6 +2119,8 @@ input[type="checkbox"] {
 .history-when { color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 120px; }
 .history-code { font-family: monospace; color: var(--text-muted); }
 .history-error { color: var(--danger, #ff6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.history-title { color: var(--text); text-decoration: none; font-weight: 500; min-width: 0; }
+.history-title:hover { color: var(--primary); text-decoration: underline; }
 
 /* ─── Folgen-Übersicht ─── */
 .ep-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85em; color: var(--text-muted); margin-bottom: 12px; }
@@ -2129,3 +2140,90 @@ input[type="checkbox"] {
                 border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; opacity: 0;
                 transform: translateY(8px); transition: opacity 0.2s, transform 0.2s; pointer-events: none; }
 .floating-msg.show { opacity: 1; transform: none; }
+
+/* ─── Handy (≤ 600 px): Karten statt breiter Tabellen ─── */
+@media (max-width: 600px) {
+
+  /* Header: Version kleiner, darf gekürzt werden */
+  header .app-version {
+    font-size: 0.7em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* iOS zoomt beim Antippen in Felder unter 16 px – das verhindern */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+
+  /* Datenbank: jede Serie als Karte */
+  .db-table:not(.automation-history-table) thead { display: none; }
+  .db-table:not(.automation-history-table),
+  .db-table:not(.automation-history-table) tbody { display: block; width: 100%; }
+  .db-table:not(.automation-history-table) tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
+  }
+  .db-table:not(.automation-history-table) tbody td {
+    display: block;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    text-align: left !important;
+    min-width: 0;
+  }
+  .db-table:not(.automation-history-table) tbody td.db-empty {
+    flex: 1 1 100%;
+    text-align: center !important;
+    padding: 16px 0 !important;
+  }
+  .db-table tbody td.db-nr { flex: 0 0 auto; color: var(--text-muted); font-size: 0.85em; }
+  .db-table tbody td.db-nr::before { content: "#"; }
+  .db-table tbody td.db-title { flex: 1 1 0; font-weight: 600; font-size: 1.02em; }
+  .db-table tbody td.db-url { flex: 1 1 100%; font-size: 0.82em; }
+  .db-table tbody td.db-url .db-url-link {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .db-table tbody td.db-labeled { font-size: 0.85em; }
+  .db-table tbody td.db-labeled::before {
+    content: attr(data-label) " ";
+    color: var(--text-muted);
+    font-size: 0.9em;
+  }
+  .db-table tbody td.db-langs { flex: 0 0 auto; }
+  .db-table tbody td.db-langs .db-lang-btn { width: auto; justify-content: flex-start; padding: 0; }
+  .db-table tbody td.db-action-cell { flex: 1 1 100%; }
+  .db-table tbody td.db-action-cell .db-actions { gap: 6px; }
+  .db-table tbody td.db-action-cell .db-btn {
+    flex: 1 1 auto;
+    min-height: 36px;
+    font-size: 0.82em;
+  }
+
+  /* Verlauf: Titel oben, darunter Zeit · Folge · Sprache */
+  .history-list { max-height: 420px; }
+  .history-row { flex-wrap: wrap; gap: 2px 10px; padding: 8px 6px; border-bottom: 1px solid var(--border); border-radius: 0; }
+  .history-row .history-title { flex: 1 1 100%; order: -1; }
+  .history-when { min-width: 0; font-size: 0.85em; }
+  .history-error { flex: 1 1 100%; white-space: normal; font-size: 0.85em; }
+
+  /* Logs: Zeit + Tag in einer Zeile, Meldung darunter in voller Breite */
+  .log-line { flex-wrap: wrap; gap: 2px 8px; padding: 4px 0; }
+  .log-line .log-msg { flex: 1 1 100%; word-break: break-word; }
+
+  /* Modals: Fußzeile umbrechen statt abschneiden */
+  .modal-footer { flex-wrap: wrap; padding: 12px 14px; }
+  .modal-footer > .btn { flex: 1 1 auto; justify-content: center; }
+  .modal-footer > .toast-msg, .modal-footer > .current-path { flex: 1 1 100%; }
+}
