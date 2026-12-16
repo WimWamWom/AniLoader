@@ -115,7 +115,7 @@ def get_installed_version() -> Optional[str]:
 
 
 def _is_user_install() -> bool:
-    """True, wenn aniworld im User-Site-Verzeichnis liegt (Docker: /root/.local)."""
+    """True, wenn aniworld im User-Site-Verzeichnis liegt (Docker: /opt/python, PYTHONUSERBASE)."""
     try:
         from importlib.metadata import distribution
 

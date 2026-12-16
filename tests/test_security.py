@@ -83,3 +83,58 @@ def test_sec_fetch_site_cross_site_with_allowed_origin():
     assert is_origin_allowed(
         "https://dashboard.example.com", ["aniloader:5050"], ["https://dashboard.example.com"], "cross-site"
     )
+
+
+# ──────────────────────── Poster-Proxy ────────────────────────
+
+from app import domains  # noqa: E402
+from app.api.security import is_image_content_type, is_poster_url_allowed  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://aniworld.to/public/img/cover/naruto.jpg",
+        "https://serienstream.to/public/img/cover/x.png",
+        "https://s.to/public/img/cover/x.png",
+    ],
+)
+def test_poster_proxy_allows_platform_urls(url):
+    assert is_poster_url_allowed(url, [], domains.is_known)
+
+
+def test_poster_proxy_allows_url_found_by_poster_endpoint():
+    cdn = "https://cdn.example.net/cover/123.webp"
+    assert is_poster_url_allowed(cdn, [None, cdn], domains.is_known)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.168.1.1/",
+        "http://localhost:5050/config",
+        "http://127.0.0.1:8096/System/Info",
+        "https://evil.example/x.jpg",
+        "https://aniworld.to.evil.example/x.jpg",
+        "file:///etc/passwd",
+        "ftp://aniworld.to/x.jpg",
+        "https://user:pw@aniworld.to/x.jpg",
+        "",
+        None,
+    ],
+)
+def test_poster_proxy_blocks_other_urls(url):
+    assert not is_poster_url_allowed(url, ["https://cdn.example.net/cover/123.webp"], domains.is_known)
+
+
+@pytest.mark.parametrize("ct, ok", [
+    ("image/jpeg", True),
+    ("image/webp; charset=binary", True),
+    ("IMAGE/PNG", True),
+    ("text/html; charset=utf-8", False),
+    ("application/json", False),
+    ("", False),
+    (None, False),
+])
+def test_poster_proxy_content_type(ct, ok):
+    assert is_image_content_type(ct) is ok

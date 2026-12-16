@@ -16,6 +16,7 @@
 <header>
   <img src="/static/AniLoader.png" alt="AniLoader" class="header-logo">
   <h1>AniLoader</h1>
+  <span id="app-version" class="app-version" title="Installierte AniLoader-Version"></span>
   <span id="status-badge" class="status-badge badge-idle">idle</span>
   <span id="disk-info"></span>
   <div id="download-progress-bar" class="download-progress-bar"></div>
@@ -36,6 +37,16 @@
 <!-- ═══════════════════════ Download Tab ═══════════════════════ -->
 <div id="tab-download" class="tab-content active">
 
+  <!-- Hinweis: neue AniLoader-Version -->
+  <div class="aw-banner aw-banner-info" id="al-banner" style="display:none;">
+    <span class="aw-banner-text" id="al-banner-text"></span>
+    <div class="aw-banner-actions">
+      <a class="btn btn-secondary btn-sm" id="al-banner-changes" href="#" target="_blank" rel="noopener">📝 Änderungen</a>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openAniloaderSettings()">So aktualisieren</button>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="dismissAniloaderHint()" title="Hinweis für diese Version ausblenden">✕</button>
+    </div>
+  </div>
+
   <!-- Hinweis: neue aniworld-Version (manueller Modus) bzw. Auto-Update fehlgeschlagen -->
   <div class="aw-banner" id="aw-banner" style="display:none;">
     <span class="aw-banner-text" id="aw-banner-text"></span>
@@ -54,6 +65,12 @@
       <button class="btn btn-warning btn-start" onclick="startDownload('new')">🆕 Neue Episoden</button>
       <button class="btn btn-secondary btn-start" onclick="startDownload('check')">🔍 Check</button>
       <button class="btn btn-danger" id="btn-stop" onclick="stopDownload()" disabled>⏹ Stop</button>
+    </div>
+    <small id="dl-msg" style="display:none;" class="toast-msg"></small>
+    <div id="queue-wrap" style="display:none;">
+      <h4 style="margin:12px 0 6px;">⏳ Warteschlange</h4>
+      <ol id="queue-list" class="queue-list"></ol>
+      <span class="setting-hint">Läuft schon ein Download, werden weitere Aufträge hier eingereiht und nacheinander gestartet. Stop leert die Warteschlange.</span>
     </div>
   </div>
 
@@ -129,6 +146,21 @@
     <h3>Live-Log</h3>
     <div id="log-output-mini" class="log-output log-mini">Warte auf Logs...</div>
   </div>
+
+  <!-- Verlauf -->
+  <div class="card">
+    <div class="card-head" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+      <h3 style="margin:0;">🕘 Verlauf</h3>
+      <select id="history-filter" class="log-selector" style="width:auto; min-width:180px;" onchange="loadHistory()">
+        <option value="downloaded">Zuletzt geladen</option>
+        <option value="failed">Fehlgeschlagen</option>
+      </select>
+      <span id="history-stats" class="setting-hint" style="margin:0;"></span>
+      <button class="btn btn-warning btn-sm" id="btn-retry-all" onclick="retryFailed()" style="margin-left:auto;">↻ Alle fehlgeschlagenen erneut laden</button>
+    </div>
+    <div class="history-list" id="history-list"></div>
+  </div>
+
 
 </div>
 
@@ -581,6 +613,33 @@
 </div>
 
 <!-- ═══════════════════════ Sprachen-Modal ═══════════════════════ -->
+<div id="episodes-modal" class="modal" style="display:none;">
+  <div class="modal-overlay" onclick="closeEpisodesModal()"></div>
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>📊 Folgen – <span id="ep-modal-title"></span></h2>
+      <button class="modal-close" onclick="closeEpisodesModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="ep-legend">
+        <span class="ep-cell ep-downloaded"></span> vorhanden
+        <span class="ep-cell ep-failed"></span> fehlgeschlagen
+        <span class="ep-cell ep-unavailable"></span> Sprache nicht verfügbar
+      </div>
+      <div id="ep-grid"></div>
+      <p class="lang-hint lang-hint-muted">
+        Grundlage ist das Download-Protokoll. Vorhandene Dateien wurden beim ersten Start eingelesen;
+        ein Check-Lauf bringt die Übersicht auf den aktuellen Stand.
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-warning btn-sm" id="ep-retry-btn" onclick="retryFailed(_episodesModalId)">↻ Fehlgeschlagene erneut laden</button>
+      <button class="btn btn-primary btn-sm" onclick="downloadSeries(_episodesModalId)">▶ Serie jetzt laden</button>
+      <button class="btn btn-secondary btn-sm" onclick="closeEpisodesModal()">Schließen</button>
+    </div>
+  </div>
+</div>
+
 <div id="languages-modal" class="modal" style="display:none;">
   <div class="modal-overlay" onclick="closeLanguagesModal()"></div>
   <div class="modal-content lang-modal-content">
@@ -732,6 +791,17 @@
       </div>
       <span class="setting-hint">Maximale Zeit pro Episode-Download. Wird abgebrochen, wenn die Zeit überschritten wird (Standard: 900s = 15 Min).</span>
       <div class="setting-row">
+        <label>Mindestlaufzeit (Minuten)</label>
+        <input type="number" id="cfg-min-duration" min="0" max="600" step="1" value="10">
+      </div>
+      <span class="setting-hint">Folgen, die kürzer sind (per ffprobe gemessen), gelten als abgebrochen/defekt: neue Downloads werden verworfen, der Check-Modus lädt sie neu. 0 = aus.</span>
+      <div class="setting-row" style="align-items:flex-start;">
+        <label>Ausnahmen (echte Kurzfolgen)</label>
+        <textarea id="cfg-min-duration-exceptions" rows="3" spellcheck="false"
+          placeholder="https://aniworld.to/anime/stream/beispiel-kurzserie"></textarea>
+      </div>
+      <span class="setting-hint">Eine Serien-URL pro Zeile. Für diese Serien wird die Mindestlaufzeit nicht geprüft.</span>
+      <div class="setting-row">
         <label>Autostart-Modus</label>
         <select id="cfg-autostart">
           <option value="">Deaktiviert</option>
@@ -774,6 +844,105 @@
         <input type="number" id="cfg-min-free" min="0" step="0.5" value="2.0">
       </div>
       <span class="setting-hint">Downloads werden pausiert, wenn weniger als dieser Speicherplatz frei ist.</span>
+      <div class="setting-row">
+        <label>DB-Sicherungen behalten</label>
+        <input type="number" id="cfg-backup-keep" min="0" max="365" value="7">
+      </div>
+      <span class="setting-hint">Tägliche Sicherung der Datenbank nach <code>data/backups/</code>; so viele bleiben erhalten (0 = aus). Vor Datenbank-Updates wird immer gesichert.</span>
+    </div>
+
+    <div class="card" id="jellyfin-card">
+      <div class="card-head">
+        <h3>🎞️ Jellyfin</h3>
+        <p class="card-desc">Bibliothek nach neuen Downloads automatisch scannen lassen</p>
+      </div>
+      <div class="setting-row">
+        <label>Nach Downloads scannen</label>
+        <label class="toggle-switch">
+          <input type="checkbox" id="cfg-jf-enabled">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <label for="cfg-jf-url">Jellyfin-Adresse</label>
+        <input type="text" id="cfg-jf-url" placeholder="http://192.168.1.10:8096" spellcheck="false">
+      </div>
+      <div class="setting-row">
+        <label for="cfg-jf-key">API-Key</label>
+        <input type="password" id="cfg-jf-key" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="setting-row">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="testJellyfin()">🔌 Verbindung testen</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="refreshJellyfin()">🔄 Jetzt scannen</button>
+        <small id="jf-msg" style="display:none; margin-left:12px;" class="toast-msg"></small>
+      </div>
+      <span class="setting-hint">
+        API-Key in Jellyfin unter Dashboard → API-Schlüssel anlegen. Gescannt wird nur, wenn ein Lauf mindestens
+        eine neue Folge geladen hat. Speichern über „Einstellungen speichern“ unten.
+      </span>
+    </div>
+
+    <div class="card" id="perm-card">
+      <div class="card-head">
+        <h3>👤 Benutzer &amp; Rechte</h3>
+        <p class="card-desc">Wem die heruntergeladenen Dateien gehören (PUID/PGID, nur Docker)</p>
+      </div>
+      <div class="setting-row">
+        <label for="perm-puid">PUID</label>
+        <input type="number" id="perm-puid" min="0" max="65535" placeholder="leer = root">
+      </div>
+      <div class="setting-row">
+        <label for="perm-pgid">PGID</label>
+        <input type="number" id="perm-pgid" min="0" max="65535" placeholder="leer = wie PUID">
+      </div>
+      <div class="setting-row">
+        <label for="perm-umask">UMASK</label>
+        <input type="text" id="perm-umask" maxlength="4" placeholder="022">
+      </div>
+      <span class="setting-hint" id="perm-current"></span>
+      <div class="setting-row">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="savePermissions(false)">💾 Speichern (ab nächstem Neustart)</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="savePermissions(true)">⚡ Jetzt anwenden</button>
+        <small id="perm-msg" style="display:none; margin-left:12px;" class="toast-msg"></small>
+      </div>
+      <span class="setting-hint">
+        Leer lassen = AniLoader läuft als root (wie bisher). Typisch: 1000/1000 (Linux) oder 99/100 (Unraid).
+        <strong>Jetzt anwenden</strong> speichert, startet AniLoader neu und übernimmt dabei einmalig alle
+        vorhandenen Medienordner für den neuen Benutzer (wie <code>FIX_PERMISSIONS</code>) – bei großen
+        Bibliotheken kann der Neustart etwas dauern. Voraussetzung: <code>restart: unless-stopped</code>
+        in der docker-compose.yml. Werte hier haben Vorrang vor den Umgebungsvariablen PUID/PGID/UMASK.
+      </span>
+    </div>
+
+    <div class="card" id="aniloader-card">
+      <div class="card-head">
+        <h3>🚀 AniLoader</h3>
+        <p class="card-desc">Neue Versionen von AniLoader selbst</p>
+      </div>
+      <div class="setting-row">
+        <label>Installiert</label>
+        <span class="aw-version" id="al-installed">–</span>
+      </div>
+      <div class="setting-row">
+        <label>Neueste Version</label>
+        <span class="aw-version" id="al-latest">–</span>
+        <span class="aw-pill" id="al-state" style="display:none;"></span>
+      </div>
+      <span class="setting-hint" id="al-checked">Noch nicht geprüft.</span>
+      <div class="setting-row">
+        <label></label>
+        <div class="aw-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="al-check-btn" onclick="checkAniloaderVersion()">🔍 Jetzt prüfen</button>
+          <a class="btn btn-secondary btn-sm" id="al-release-link" href="https://github.com/WimWamWom/AniLoader/releases" target="_blank" rel="noopener">📝 Versionen auf GitHub</a>
+        </div>
+      </div>
+      <span class="setting-hint">
+        AniLoader steckt im Docker-Image und kann sich nicht selbst aktualisieren. So holst du die neue Version:<br>
+        <strong>Docker Compose:</strong> <code>docker compose pull &amp;&amp; docker compose up -d</code>
+        (selbst gebaut: <code>git pull &amp;&amp; docker compose up -d --build</code>)<br>
+        <strong>Unraid:</strong> im Docker-Tab bei AniLoader auf „Update“ klicken.<br>
+        Daten, Einstellungen und Downloads in den Volumes bleiben erhalten.
+      </span>
     </div>
 
     <div class="card" id="aniworld-card">
@@ -853,6 +1022,58 @@
         Diese Seite läuft gerade unter <code id="cfg-current-origin"></code>
         <button type="button" class="btn btn-secondary btn-sm" onclick="addCurrentOrigin()">➕ Übernehmen</button>
       </span>
+    </div>
+
+    <div class="card" id="auth-card">
+      <div class="card-head">
+        <h3>🔐 Login</h3>
+        <p class="card-desc">Web-Oberfläche und API mit Benutzername und Passwort schützen</p>
+      </div>
+      <div class="setting-row">
+        <label>Login aktiv</label>
+        <label class="toggle-switch">
+          <input type="checkbox" id="auth-enabled">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <label for="auth-username">Benutzername</label>
+        <input type="text" id="auth-username" autocomplete="username" spellcheck="false">
+      </div>
+      <div class="setting-row">
+        <label for="auth-new-password">Neues Passwort</label>
+        <input type="password" id="auth-new-password" autocomplete="new-password" placeholder="leer = unverändert">
+      </div>
+      <div class="setting-row" id="auth-current-row">
+        <label for="auth-current-password">Aktuelles Passwort</label>
+        <input type="password" id="auth-current-password" autocomplete="current-password">
+      </div>
+      <div class="setting-row">
+        <label for="auth-session-days">Angemeldet bleiben (Tage)</label>
+        <input type="number" id="auth-session-days" min="1" max="365" value="30">
+      </div>
+      <div class="setting-row">
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveAuthSettings()">💾 Login speichern</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="auth-logout-btn" onclick="logout()" style="display:none;">🚪 Abmelden</button>
+        <small id="auth-msg" style="display:none; margin-left:12px;" class="toast-msg"></small>
+      </div>
+      <span class="setting-hint">
+        Skripte und Tampermonkey melden sich per Basic-Auth (Benutzername/Passwort) oder mit einem API-Key an
+        (Header <code>X-API-Key</code>). Passwort vergessen? In <code>data/config.yaml</code>
+        <code>auth.enabled: false</code> setzen und AniLoader neu starten.
+      </span>
+
+      <div class="setting-divider"></div>
+
+      <div class="setting-row">
+        <label>API-Key</label>
+        <span id="auth-api-key-status" class="setting-hint" style="margin:0;"></span>
+      </div>
+      <div class="setting-row">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="createApiKey()">🔑 Neuen API-Key erzeugen</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="auth-api-key-delete" onclick="deleteApiKey()">🗑️ API-Key löschen</button>
+      </div>
+      <pre class="aw-output" id="auth-api-key-value" style="display:none; user-select:all;"></pre>
     </div>
   </div>
 

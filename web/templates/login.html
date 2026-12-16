@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AniLoader – Anmelden</title>
+  <link rel="icon" type="image/png" href="/static/AniLoader.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .login-card { width: 100%; max-width: 360px; background: var(--bg-card); border: 1px solid var(--border);
+                  border-radius: 12px; padding: 28px; }
+    .login-card h1 { display: flex; align-items: center; gap: 10px; font-size: 1.4em; margin: 0 0 20px; }
+    .login-card img { width: 36px; height: 36px; }
+    .login-card label { display: block; font-size: 0.85em; color: var(--text-muted); margin: 12px 0 4px; }
+    .login-card input { width: 100%; box-sizing: border-box; }
+    .login-card button { width: 100%; margin-top: 20px; }
+    .login-error { background: rgba(255, 80, 80, 0.12); border: 1px solid rgba(255, 80, 80, 0.4);
+                   color: #ff8080; border-radius: 6px; padding: 8px 10px; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <div class="login-wrap">
+    <form class="login-card" method="post" action="/login">
+      <h1><img src="/static/AniLoader.png" alt="">AniLoader</h1>
+      {% if error %}<div class="login-error">{{ error }}</div>{% endif %}
+      <input type="hidden" name="next" value="{{ next or '/' }}">
+      <label for="username">Benutzername</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus value="{{ username or '' }}">
+      <label for="password">Passwort</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">Anmelden</button>
+    </form>
+  </div>
+</body>
+</html>

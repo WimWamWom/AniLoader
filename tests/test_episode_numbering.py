@@ -3,6 +3,7 @@
 import pytest
 
 from app import file_manager as fm
+from app import media_probe
 
 SLUG = "https://aniworld.to/anime/naruto-shippuden"
 
@@ -27,7 +28,7 @@ def _ep(season, index, absolute, title=""):
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     monkeypatch.setattr(fm, "get_download_path", lambda cfg, url, is_film=False: str(tmp_path))
-    monkeypatch.setattr(fm, "_ffprobe_binary", lambda: None)  # kein Quell-Tag
+    monkeypatch.setattr(media_probe, "_ffprobe_binary", lambda: None)  # kein Quell-Tag
     fm._read_source_tag.cache_clear()
     season_dir = tmp_path / "Naruto Shippuden (2007-2017) [imdbid-tt0988824]" / "Season 02"
     return season_dir
@@ -123,7 +124,7 @@ def test_source_tag_parsing(tmp_path, monkeypatch):
     class P:
         stdout = "aniworld_episode_url=https://aniworld.to/anime/x/staffel-2/episode-1\n"
 
-    monkeypatch.setattr(fm, "_ffprobe_binary", lambda: "ffprobe")
+    monkeypatch.setattr(media_probe, "_ffprobe_binary", lambda: "ffprobe")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: P())
     fm._read_source_tag.cache_clear()
     f = _write(tmp_path / "a.mkv", 10)

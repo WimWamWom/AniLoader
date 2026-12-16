@@ -341,6 +341,11 @@
     refresh_titles: false      # Titel beim Start von Webseiten aktualisieren
     min_free_gb: 2.0           # Mindest freier Speicher in GB
     timeout_seconds: 900       # Timeout pro Episode in Sekunden
+    min_duration_minutes: 10   # Kürzere Folgen gelten als defekt (ffprobe), 0 = aus
+    min_duration_exceptions: [] # Serien-URLs mit echten Kurzfolgen
+
+  data:
+    backup_keep: 7             # Tägliche DB-Sicherungen in data/backups behalten (0 = aus)
 
   logging:
     log_retention_days: 7      # Logs nach X Tagen automatisch löschen

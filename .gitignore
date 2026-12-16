@@ -9,3 +9,6 @@ __pycache__
 /.idea
 /.claude
 /.vscode
+
+# Beim Docker-Build erzeugte Versionsdatei
+/VERSION

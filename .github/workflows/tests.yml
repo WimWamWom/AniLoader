@@ -1,13 +1,11 @@
 name: Tests
 
+# push/pull_request laufen über docker-build.yml (ruft diesen Workflow auf),
+# damit die Tests nicht doppelt laufen.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
+  # Wird auch vom Docker-Workflow aufgerufen: Image nur nach grünen Tests.
+  workflow_call:
 
 permissions:
   contents: read

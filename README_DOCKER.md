@@ -266,6 +266,10 @@ curl http://localhost:5050/automation/history
 # Speicherplatz
 curl http://localhost:5050/disk
 
+# AniLoader-Version
+curl http://localhost:5050/aniloader/version         # installiert / neuester GitHub-Tag
+curl -X POST http://localhost:5050/aniloader/check   # GitHub sofort prüfen
+
 # aniworld-Bibliothek
 curl http://localhost:5050/aniworld/version          # installiert / neuester GitHub-Tag
 curl -X POST http://localhost:5050/aniworld/check    # GitHub/PyPI sofort prüfen
@@ -335,6 +339,11 @@ download:
   refresh_titles: false      # Titel beim Start aktualisieren
   min_free_gb: 2.0           # Mindest-Speicherplatz in GB
   timeout_seconds: 900       # Download-Timeout pro Episode in Sekunden
+  min_duration_minutes: 10   # Kürzere Folgen gelten als defekt (ffprobe), 0 = aus
+  min_duration_exceptions: [] # Serien-URLs mit echten Kurzfolgen
+
+data:
+  backup_keep: 7             # Tägliche DB-Sicherungen in data/backups behalten (0 = aus)
 
 logging:
   log_retention_days: 7      # Logs nach X Tagen automatisch löschen
@@ -403,6 +412,26 @@ PyPI; im laufenden Container lässt sie sich unter **Einstellungen → System �
 (siehe [aniworld aktualisieren](#aniworld-aktualisieren)). Ist eine ältere Version installiert, steht beim ersten
 Download mit Token eine Warnung im Log.
 
+### AniLoader aktualisieren
+
+AniLoader prüft alle 6 Stunden die [Versions-Tags auf GitHub](https://github.com/WimWamWom/AniLoader/tags) und
+vergleicht sie mit der installierten Version (oben neben dem Logo). Gibt es eine neuere, erscheint im Download-Tab ein
+Hinweis mit Link zu den Änderungen (pro Version ausblendbar). Details unter **Einstellungen → System → AniLoader**.
+
+AniLoader selbst steckt im Image und wird so aktualisiert (Daten und Einstellungen in den Volumes bleiben):
+
+```bash
+docker compose pull && docker compose up -d          # fertiges Image
+git pull && docker compose up -d --build             # selbst gebaut
+```
+
+Unraid: im Docker-Tab bei AniLoader auf **Update** klicken.
+
+Die installierte Version wird automatisch erkannt: Der Docker-Build ermittelt sie per `git describe --tags`
+aus dem Git-Repository (z. B. `v1.0.3` oder `v1.0.3 +2 (abc1234)` für einen Stand zwischen zwei Tags). Für einen
+Release genügt also ein neuer Tag `vX.Y.Z`. Ohne `.git` im Build-Kontext (z. B. ZIP-Download) steht dort „unbekannt“;
+dann hilft `docker compose build --build-arg ANILOADER_VERSION=v1.2.3` oder die Umgebungsvariable `ANILOADER_VERSION`.
+
 ### aniworld aktualisieren
 
 AniLoader prüft alle 6 Stunden die neuesten [GitHub-Tags](https://github.com/phoenixthrush/AniWorld-Downloader/tags)
@@ -429,6 +458,40 @@ Ein frischer Build holt automatisch die neueste Version: `docker compose build -
 nicht mehr an: neu anmelden, neuen Wert eintragen.
 
 ---
+
+### Login
+Einstellungen → System → *Login*: Benutzername + Passwort setzen und „Login aktiv“ einschalten.
+Danach braucht jede Anfrage eine Anmeldung:
+
+- **Web-UI:** Login-Seite, Sitzung bleibt X Tage gültig (einstellbar).
+- **Skripte / curl:** Basic-Auth mit denselben Daten (`curl -u wim:passwort …`) – die Skripte unter
+  `Skripte/` können das über `API_AUTH` schon.
+- **Tampermonkey / Dashboards:** API-Key erzeugen und als Header `X-API-Key` mitschicken
+  (Tampermonkey: Menü „AniLoader – Einstellungen“ → *AniLoader API-Key*).
+
+Nach 10 Fehlversuchen innerhalb von 15 Minuten wird die IP für 15 Minuten gesperrt.
+Basic-Auth eines vorgeschalteten Reverse-Proxys mit anderem Benutzernamen zählt nicht als Fehlversuch.
+**Passwort vergessen:** in `data/config.yaml` `auth.enabled: false` setzen und neu starten.
+
+### Jellyfin
+Einstellungen → System → *Jellyfin*: Adresse (z. B. `http://192.168.1.10:8096`) und API-Key
+(Jellyfin → Dashboard → API-Schlüssel) eintragen. Nach jedem Lauf mit mindestens einer neuen Folge
+startet AniLoader einen Bibliotheks-Scan.
+
+### Warteschlange, einzelne Serie, Verlauf
+- Läuft schon ein Download, werden weitere Starts **eingereiht** statt abgewiesen (Download-Tab).
+  Stop leert die Warteschlange. API: `POST /queue {"mode": "new"}`, `GET /queue`, `DELETE /queue/{id}`.
+- Datenbank-Tab → **▶ Laden** lädt genau diese Serie sofort (oder reiht sie ein).
+- Datenbank-Tab → **📊 Folgen** zeigt pro Staffel, welche Folgen vorhanden, fehlgeschlagen oder
+  (noch) nicht in der Sprache verfügbar sind.
+- Download-Tab → **Verlauf**: zuletzt geladene bzw. fehlgeschlagene Folgen, mit
+  „Alle fehlgeschlagenen erneut laden“. Grundlage ist eine Episoden-Tabelle in der Datenbank,
+  die beim ersten Start einmalig aus den vorhandenen Dateien befüllt wird.
+
+### Datenbank-Sicherungen
+Vor jedem Datenbank-Update und einmal täglich legt AniLoader eine Sicherung in `data/backups/` an
+(Anzahl: Einstellungen → System → *DB-Sicherungen behalten*). Wiederherstellen: Container stoppen,
+gewünschte Sicherung nach `data/AniLoader.db` kopieren, starten.
 
 ## Automation
 
@@ -489,14 +552,29 @@ automation:
 
 **Wichtig:** Container-Pfade (rechts) müssen mit `config.yaml` übereinstimmen!
 
-### Berechtigungen
-```bash
-# Linux: Downloads-Ordner beschreibbar machen
-chmod 777 Downloads Anime Serien
+### Berechtigungen (PUID / PGID)
+AniLoader läuft nicht mehr zwingend als `root`. Mit `PUID`/`PGID` gehören alle
+neuen Dateien dem angegebenen Benutzer (z. B. dem, unter dem Jellyfin/Plex läuft):
 
-# Docker-User hat UID 1000 - alternativ:
-chown -R 1000:1000 data Downloads Anime Serien
+```yaml
+environment:
+  - PUID=1000          # Linux meist 1000, Unraid 99
+  - PGID=1000          # Linux meist 1000, Unraid 100
+  - UMASK=022          # 002 = Gruppe darf schreiben
+  - FIX_PERMISSIONS=false
 ```
+
+- `PUID`/`PGID` leer lassen → Container läuft wie bisher als `root`.
+- `data/` wird beim Start automatisch auf PUID/PGID umgestellt.
+- Medienordner werden **nicht** rekursiv umgestellt (können riesig sein).
+  Wer vorher als root geladen hat, setzt **einmalig** `FIX_PERMISSIONS=true`,
+  startet den Container neu und stellt danach wieder auf `false`.
+  Sonst kann AniLoader in bestehenden Serienordnern keine neuen Folgen ablegen.
+- Alternativ auf dem Host: `chown -R 1000:1000 data Downloads Anime Serien`
+- **Bequemer in der Web-UI:** Einstellungen → System → *Benutzer & Rechte*. Die Werte dort haben
+  Vorrang vor den Umgebungsvariablen. **Jetzt anwenden** speichert, übernimmt beim Neustart einmalig
+  alle Medienordner (wie `FIX_PERMISSIONS=true`) und startet AniLoader neu – dafür muss der Container
+  `restart: unless-stopped` (oder `always`) haben.
 
 ---
 

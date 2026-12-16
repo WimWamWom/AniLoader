@@ -49,12 +49,19 @@ def _connect(data_folder: str) -> sqlite3.Connection:
     return conn
 
 
-def init_db(data_folder: str) -> None:
-    """Erstellt die Tabelle und führt Migrationen durch."""
-    os.makedirs(data_folder, exist_ok=True)
-    conn = _connect(data_folder)
-    c = conn.cursor()
+# ──────────────────────── Schema-Migrationen ────────────────────────
+# Jede Migration hat eine fortlaufende Nummer. Die zuletzt angewendete steht in
+# ``PRAGMA user_version`` der Datenbank. Neue Schemaänderung = neue Funktion
+# unten anhängen, nie eine bestehende ändern. Vor dem Anwenden wird die DB
+# automatisch nach data/backups/ gesichert (app/db_backup.py).
 
+
+def _m001_grundschema(c: sqlite3.Cursor) -> None:
+    """Tabelle ``anime`` inkl. aller Spalten, die früher per ALTER TABLE kamen.
+
+    Idempotent, weil bestehende Datenbanken (user_version 0) schon einen Teil
+    der Spalten haben können.
+    """
     c.execute("""
         CREATE TABLE IF NOT EXISTS anime (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,49 +80,148 @@ def init_db(data_folder: str) -> None:
         )
     """)
 
-    # Migrationen
+    c.execute("PRAGMA table_info(anime)")
+    cols = [r["name"] for r in c.fetchall()]
+
+    if "languages" not in cols:
+        # NULL = keine eigene Auswahl → globale Sprach-Kaskade aus config.yaml
+        c.execute("ALTER TABLE anime ADD COLUMN languages TEXT DEFAULT NULL")
+        log("[DB] languages Spalte hinzugefügt")
+
+    if "folder_name" not in cols:
+        c.execute("ALTER TABLE anime ADD COLUMN folder_name TEXT DEFAULT NULL")
+        log("[DB] folder_name Spalte hinzugefügt")
+
+    if "series_key" not in cols:
+        c.execute("ALTER TABLE anime ADD COLUMN series_key TEXT DEFAULT NULL")
+        log("[DB] series_key Spalte hinzugefügt")
+        # Bestehende Zeilen befüllen (domains statt scraper: braucht die aniworld-Lib nicht)
+        dom = _get_domains()
+        c.execute("SELECT id, url FROM anime")
+        updated = 0
+        for row in c.fetchall():
+            key = dom.get_series_key(row["url"])
+            if key:
+                c.execute("UPDATE anime SET series_key = ? WHERE id = ?", (key, row["id"]))
+                updated += 1
+        log(f"[DB] series_key für {updated} bestehende Einträge befüllt")
+
+    c.execute("CREATE INDEX IF NOT EXISTS idx_anime_series_key ON anime(series_key)")
+
+
+def _m002_episoden(c: sqlite3.Cursor) -> None:
+    """Eine Zeile pro (Folge, Sprache): Datei, Status, Fehlergrund, Zeitpunkt.
+
+    Befüllt wird sie beim Download (app/episodes.py) und einmalig im Hintergrund
+    aus den vorhandenen Dateien (episodes.backfill_from_disk, Merker in ``meta``).
+    """
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS episodes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+            season INTEGER NOT NULL,          -- 0 = Filme
+            episode INTEGER NOT NULL,         -- Index innerhalb der Staffel (ab 1)
+            language TEXT NOT NULL DEFAULT '',-- '' = Sprache unbekannt/egal
+            status TEXT NOT NULL,             -- downloaded | failed | unavailable
+            url TEXT,
+            file_path TEXT,
+            duration_seconds REAL,
+            error TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            downloaded_at TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE (anime_id, season, episode, language)
+        )
+    """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_episodes_status ON episodes(status, updated_at)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_episodes_downloaded ON episodes(downloaded_at)")
+    c.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+
+
+# (Nummer, Beschreibung, Funktion) – Reihenfolge = Nummer, lückenlos ab 1.
+MIGRATIONS = [
+    (1, "Grundschema anime", _m001_grundschema),
+    (2, "Episoden-Tabelle", _m002_episoden),
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
+def get_schema_version(data_folder: str) -> int:
+    conn = _connect(data_folder)
     try:
-        c.execute("PRAGMA table_info(anime)")
-        cols = [r["name"] for r in c.fetchall()]
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
 
-        if "languages" not in cols:
-            # NULL = keine eigene Auswahl → globale Sprach-Kaskade aus config.yaml
-            c.execute("ALTER TABLE anime ADD COLUMN languages TEXT DEFAULT NULL")
-            log("[DB] languages Spalte hinzugefügt")
 
-        if "folder_name" not in cols:
-            c.execute("ALTER TABLE anime ADD COLUMN folder_name TEXT DEFAULT NULL")
-            log("[DB] folder_name Spalte hinzugefügt")
+def _run_migrations(data_folder: str) -> None:
+    """Wendet alle ausstehenden Migrationen an – jede in einer eigenen Transaktion."""
+    conn = _connect(data_folder)
+    try:
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        has_data = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='anime'"
+        ).fetchone() is not None
+    finally:
+        conn.close()
 
-        if "series_key" not in cols:
-            c.execute("ALTER TABLE anime ADD COLUMN series_key TEXT DEFAULT NULL")
-            log("[DB] series_key Spalte hinzugefügt")
-            # Bestehende Zeilen befüllen
-            sc = _get_scraper()
-            c.execute("SELECT id, url FROM anime")
-            rows = c.fetchall()
-            updated = 0
-            for row in rows:
-                key = sc.get_series_key(row["url"])
-                if key:
-                    c.execute("UPDATE anime SET series_key = ? WHERE id = ?", (key, row["id"]))
-                    updated += 1
-            log(f"[DB] series_key für {updated} bestehende Einträge befüllt")
-    except Exception as e:
-        log(f"[DB-ERROR] Migration: {e}")
+    if current > SCHEMA_VERSION:
+        log(f"[DB-WARN] Datenbank hat Schema v{current}, diese AniLoader-Version kennt nur "
+            f"v{SCHEMA_VERSION} – wurde eine neuere Version installiert und wieder zurückgegangen?")
+        return
 
-    # Alt-Domains (s.to, Mirrors) auf die kanonische Domain umschreiben
+    pending = [m for m in MIGRATIONS if m[0] > current]
+    if not pending:
+        return
+
+    if has_data:
+        from .db_backup import create_backup
+        try:
+            create_backup(data_folder, f"vor-migration-v{pending[-1][0]}")
+        except Exception as e:
+            # Ohne Sicherung lieber nicht migrieren – Datenverlust wäre schlimmer als ein Startfehler.
+            raise RuntimeError(f"Sicherung vor DB-Migration fehlgeschlagen: {e}") from e
+
+    for number, title, func in pending:
+        conn = _connect(data_folder)
+        try:
+            conn.isolation_level = None  # Transaktion selbst steuern (DDL inklusive)
+            c = conn.cursor()
+            c.execute("BEGIN")
+            try:
+                func(c)
+                c.execute(f"PRAGMA user_version = {int(number)}")
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+            log(f"[DB] Migration v{number} angewendet: {title}")
+        except Exception as e:
+            log(f"[DB-ERROR] Migration v{number} ({title}) fehlgeschlagen: {e}")
+            raise
+        finally:
+            conn.close()
+
+
+def init_db(data_folder: str) -> None:
+    """Erstellt/aktualisiert das Schema (Migrationen) und normalisiert Domains."""
+    os.makedirs(data_folder, exist_ok=True)
+    _run_migrations(data_folder)
+
+    conn = _connect(data_folder)
+    c = conn.cursor()
+
+    # Alt-Domains (s.to, Mirrors) auf die kanonische Domain umschreiben.
+    # Keine Migration im obigen Sinn: hängt von der Domain-Konfiguration ab
+    # und läuft daher bei jedem Start (idempotent).
     try:
         _migrate_domains(c)
     except Exception as e:
         log(f"[DB-ERROR] Domain-Migration: {e}")
 
-    # Index nach Migrationen setzen (Spalte ist jetzt garantiert vorhanden)
-    c.execute("CREATE INDEX IF NOT EXISTS idx_anime_series_key ON anime(series_key)")
-
     conn.commit()
     conn.close()
-    log("[DB] Datenbank initialisiert")
+    log(f"[DB] Datenbank initialisiert (Schema v{SCHEMA_VERSION})")
 
 
 def _migrate_domains(c: sqlite3.Cursor) -> None:

@@ -59,6 +59,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "min_free_gb": 2.0,
         "autostart_mode": None,  # null | default | german | new | check | german_new
         "timeout_seconds": 900,
+        # Folgen kürzer als X Minuten gelten als fehlerhaft (ffprobe) und werden
+        # neu geladen. 0 = aus. Ausnahmen: Serien-URLs mit echten Kurzfolgen.
+        "min_duration_minutes": 10,
+        "min_duration_exceptions": [],
         "refresh_titles": False,
     },
     "automation": {
@@ -105,6 +109,32 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "aniworld_remember_token": "",
         "serienstream_remember_token": "",
     },
+    # Jellyfin-Bibliothek nach neuen Downloads scannen lassen (app/jellyfin.py).
+    # api_key wird in GET /config maskiert.
+    "jellyfin": {
+        "enabled": False,
+        "url": "",
+        "api_key": "",
+    },
+    # Benutzer, unter dem AniLoader im Docker-Container läuft (entrypoint.sh
+    # liest das beim Start, app/boot_permissions.py). null = Umgebungsvariable
+    # PUID/PGID bzw. root. Änderung greift nach Neustart („Jetzt anwenden“).
+    "permissions": {
+        "puid": None,
+        "pgid": None,
+        "umask": "",
+        "fix_on_next_start": False,
+    },
+    # Login für Web-UI und API (app/auth.py). Wird nur über /auth/* geändert,
+    # POST /config fasst diesen Bereich nie an. Gespeichert werden nur Hashes.
+    # Passwort vergessen: enabled auf false setzen und neu starten.
+    "auth": {
+        "enabled": False,
+        "username": "",
+        "password_hash": "",
+        "api_key_hash": "",
+        "session_days": 30,
+    },
     # Aktualisierung der aniworld-Bibliothek im laufenden Betrieb.
     # mode: "manual" = nur Hinweis in der Web-UI, "auto" = selbst installieren.
     # version: "latest" oder eine feste PyPI-Version wie "5.8.2".
@@ -114,6 +144,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "data": {
         "folder": str(DEFAULT_DATA_DIR),
+        # Anzahl täglicher DB-Sicherungen in <data>/backups (0 = aus).
+        # Vor Schema-Migrationen wird unabhängig davon immer gesichert.
+        "backup_keep": 7,
     },
     "logging": {
         "log_retention_days": 7,
@@ -122,6 +155,36 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "level": "info",
     },
 }
+
+def min_duration_seconds_for(cfg: dict, series_url: str, is_film: bool = False) -> float:
+    """Mindestlaufzeit in Sekunden für eine Serie (0 = nicht prüfen).
+
+    Ausnahmen in download.min_duration_exceptions dürfen als Serien-URL (beliebige
+    bekannte Domain, auch mit Staffel/Folge) oder als Serien-Key
+    ("aniworld:naruto") angegeben werden.
+    """
+    dl_cfg = cfg.get("download", {}) or {}
+    try:
+        minutes = float(dl_cfg.get("min_duration_minutes", 10) or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    if minutes <= 0:
+        return 0
+
+    from .domains import get_base_url, get_series_key  # lazy: config ← domains
+
+    key = get_series_key(get_base_url(series_url)) or get_series_key(series_url)
+    for entry in dl_cfg.get("min_duration_exceptions", []) or []:
+        entry = str(entry).strip()
+        if not entry:
+            continue
+        entry_key = entry.lower() if ":" in entry and "/" not in entry else (
+            get_series_key(get_base_url(entry)) or get_series_key(entry)
+        )
+        if key and entry_key == key:
+            return 0
+    return minutes * 60
+
 
 VALID_LANGUAGES = ["German Dub", "German Sub", "English Dub", "English Sub"]
 VALID_LOG_LEVELS = ["debug", "info", "warn"]
@@ -588,6 +651,39 @@ def validate_config(cfg: dict) -> List[str]:
     level = logging_cfg.get("level", None)
     if level is not None and str(level).strip().lower() not in VALID_LOG_LEVELS:
         errors.append(f"logging.level muss einer von {VALID_LOG_LEVELS} sein")
+
+    jf = cfg.get("jellyfin", {}) or {}
+    jf_url = str(jf.get("url") or "").strip()
+    if jf_url and not jf_url.startswith(("http://", "https://")):
+        errors.append("jellyfin.url muss mit http:// oder https:// beginnen")
+    if jf.get("enabled") and not (jf_url and jf.get("api_key")):
+        errors.append("jellyfin.enabled erfordert URL und API-Key")
+
+    perm = cfg.get("permissions", {}) or {}
+    for key in ("puid", "pgid"):
+        val = perm.get(key)
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int) or not (0 <= val <= 65535)):
+            errors.append(f"permissions.{key} muss leer oder eine Zahl von 0 bis 65535 sein")
+    if perm.get("umask") not in (None, "") and not re.fullmatch(r"0?[0-7]{3}", str(perm.get("umask"))):
+        errors.append("permissions.umask muss leer oder dreistellig oktal sein (z.B. 022 oder 002)")
+
+    auth_cfg = cfg.get("auth", {}) or {}
+    if auth_cfg.get("enabled") and not (auth_cfg.get("username") and auth_cfg.get("password_hash")):
+        errors.append("auth.enabled erfordert Benutzername und Passwort")
+    session_days = auth_cfg.get("session_days", 30)
+    if isinstance(session_days, bool) or not isinstance(session_days, int) or not (1 <= session_days <= 365):
+        errors.append("auth.session_days muss zwischen 1 und 365 liegen")
+
+    dl_cfg = cfg.get("download", {}) or {}
+    min_dur = dl_cfg.get("min_duration_minutes", 10)
+    if isinstance(min_dur, bool) or not isinstance(min_dur, (int, float)) or not (0 <= min_dur <= 600):
+        errors.append("download.min_duration_minutes muss zwischen 0 und 600 liegen")
+    if not _validate_string_list(dl_cfg.get("min_duration_exceptions", [])):
+        errors.append("download.min_duration_exceptions muss eine Liste von Strings sein")
+
+    backup_keep = (cfg.get("data", {}) or {}).get("backup_keep", 7)
+    if isinstance(backup_keep, bool) or not isinstance(backup_keep, int) or not (0 <= backup_keep <= 365):
+        errors.append("data.backup_keep muss zwischen 0 und 365 liegen")
 
     retention = logging_cfg.get("log_retention_days", 7)
     if not isinstance(retention, int) or not (1 <= retention <= 365):

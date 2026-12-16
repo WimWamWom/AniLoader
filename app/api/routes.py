@@ -4,18 +4,25 @@ AniLoader – API-Endpunkte.
 Alle REST-Endpunkte für die Web-UI und das Tampermonkey-Skript.
 """
 
+import os
+from copy import deepcopy
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import (
+    FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse,
+)
 from fastapi.templating import Jinja2Templates
 
 from .. import database as db
-from .. import aniworld_updater
-from .. import automation, domains, downloader, scraper
+from .. import aniloader_version, aniworld_updater
+from .. import auth, automation, domains, downloader, jellyfin, scraper
+from .. import episodes as episodes_db
 from ..config import (
     ACCOUNT_TOKEN_SETTINGS,
+    DEFAULT_CONFIG,
+    TOKEN_MASK,
     VALID_LANGUAGES,
     _deep_merge,
     clean_account_token,
@@ -30,11 +37,13 @@ from ..config import (
     save_config,
     validate_config,
 )
-from ..file_manager import count_episodes_on_disk, get_free_space_gb, migrate_film_naming
+from ..file_manager import count_episodes_on_disk, get_free_space_gb
+from ..library_tools import migrate_film_naming
 from ..logger import (
     get_all_logs, get_last_run_log, get_level_name, get_log_from_offset, log, read_log_slice,
 )
 from ..logger import set_level as set_log_level
+from .security import POSTER_MAX_BYTES, is_image_content_type, is_poster_url_allowed
 
 router = APIRouter()
 
@@ -76,6 +85,189 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html")
 
 
+# ──────────────────────── Login ────────────────────────
+# Prüfung pro Request: Middleware in api/server.py, Logik in app/auth.py.
+
+
+def client_id(request: Request) -> str:
+    """Kennung für die Fehlversuchs-Sperre (IP des direkten Gegenübers)."""
+    return request.client.host if request.client else "unbekannt"
+
+
+def _is_https(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0]
+    return proto.strip().lower() == "https"
+
+
+def _safe_next(target: Optional[str]) -> str:
+    # Nur relative Pfade – kein Weiterleiten auf fremde Seiten nach dem Login
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return "/"
+    return target
+
+
+@router.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    if not auth.is_enabled(load_config().get("auth")):
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(request, "login.html", {"next": _safe_next(request.query_params.get("next"))})
+
+
+@router.post("/login")
+async def login(request: Request):
+    """Login per Formular (Web-UI) oder JSON. Setzt das Session-Cookie."""
+    cfg = load_config()
+    auth_cfg = cfg.get("auth", {})
+    is_json = "application/json" in (request.headers.get("content-type") or "")
+    try:
+        data = await request.json() if is_json else dict(await request.form())
+    except Exception:
+        data = {}
+    username = str(data.get("username") or "")
+    password = str(data.get("password") or "")
+    next_url = _safe_next(str(data.get("next") or "/"))
+
+    def _fail(message: str, code: int):
+        if is_json:
+            return JSONResponse(status_code=code, content={"status": "error", "message": message})
+        return templates.TemplateResponse(
+            request, "login.html", {"next": next_url, "error": message, "username": username},
+            status_code=code,
+        )
+
+    if not auth.is_enabled(auth_cfg):
+        return _fail("Login ist nicht aktiviert", 400)
+
+    client = client_id(request)
+    if auth.is_locked(client):
+        log(f"[AUTH] Login gesperrt (zu viele Fehlversuche): {client}")
+        return _fail("Zu viele Fehlversuche – bitte 15 Minuten warten", 429)
+
+    if not auth.check_credentials(username, password, auth_cfg):
+        auth.record_failure(client)
+        log(f"[AUTH] Fehlgeschlagener Login für '{username}' von {client}")
+        return _fail("Benutzername oder Passwort falsch", 401)
+
+    auth.clear_failures(client)
+    secret = auth.load_secret(get_data_folder(cfg))
+    cookie = auth.make_session_cookie(username, auth_cfg, secret)
+    resp = JSONResponse({"status": "ok"}) if is_json else RedirectResponse(next_url, status_code=303)
+    resp.set_cookie(
+        auth.COOKIE_NAME, cookie,
+        max_age=int(auth_cfg.get("session_days") or auth.DEFAULT_SESSION_DAYS) * 86400,
+        httponly=True, samesite="lax", secure=_is_https(request), path="/",
+    )
+    log(f"[AUTH] Login: {username} von {client}")
+    return resp
+
+
+@router.post("/logout")
+async def logout(request: Request):
+    is_json = "application/json" in (request.headers.get("content-type") or "")
+    resp = JSONResponse({"status": "ok"}) if is_json else RedirectResponse("/login", status_code=303)
+    resp.delete_cookie(auth.COOKIE_NAME, path="/")
+    return resp
+
+
+@router.get("/auth/status")
+async def auth_status(request: Request):
+    """Login-Einstellungen ohne Hashes + wer gerade angemeldet ist."""
+    info = auth.public_auth_config(load_config().get("auth"))
+    info["user"] = getattr(request.state, "user", None)
+    return info
+
+
+@router.post("/auth/settings")
+async def auth_settings(request: Request):
+    """
+    Login ein-/ausschalten, Benutzername/Passwort ändern.
+
+    Body: {enabled, username, new_password?, current_password?, session_days?}
+    Ist schon ein Passwort gesetzt, muss für jede Änderung das aktuelle
+    Passwort mitkommen – eine geklaute Session reicht dafür nicht.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Ungültige Anfrage"})
+
+    cfg = load_config()
+    current = dict(DEFAULT_CONFIG.get("auth", {}), **(cfg.get("auth") or {}))
+    client = client_id(request)
+
+    if current.get("password_hash"):
+        if auth.is_locked(client):
+            return JSONResponse(status_code=429, content={"status": "error",
+                                "message": "Zu viele Fehlversuche – bitte 15 Minuten warten"})
+        if not auth.verify_password(str(body.get("current_password") or ""), current["password_hash"]):
+            auth.record_failure(client)
+            return JSONResponse(status_code=403, content={"status": "error",
+                                "message": "Aktuelles Passwort ist falsch"})
+        auth.clear_failures(client)
+
+    username = str(body.get("username", current.get("username") or "")).strip()
+    new_password = str(body.get("new_password") or "")
+    updated = dict(current)
+    updated["username"] = username
+    if new_password:
+        if len(new_password) < 8:
+            return JSONResponse(status_code=400, content={"status": "error",
+                                "message": "Passwort muss mindestens 8 Zeichen haben"})
+        updated["password_hash"] = auth.hash_password(new_password)
+    if "enabled" in body:
+        updated["enabled"] = bool(body.get("enabled"))
+    if "session_days" in body:
+        try:
+            updated["session_days"] = int(body.get("session_days"))
+        except (TypeError, ValueError):
+            updated["session_days"] = -1
+
+    new_cfg = dict(cfg)
+    new_cfg["auth"] = updated
+    errors = validate_config(new_cfg)
+    if errors:
+        return JSONResponse(status_code=400, content={"status": "error", "errors": errors,
+                                                      "message": "; ".join(errors)})
+    if not save_config(new_cfg):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Speichern fehlgeschlagen"})
+
+    log(f"[AUTH] Login-Einstellungen geändert (aktiv: {updated['enabled']}, Benutzer: {username or '-'})")
+    resp = JSONResponse({"status": "ok", **auth.public_auth_config(updated)})
+    if updated["enabled"] and (new_password or not current.get("enabled")):
+        # Neues Passwort macht alte Sessions ungültig – den eigenen Browser gleich neu anmelden
+        secret = auth.load_secret(get_data_folder(cfg))
+        resp.set_cookie(
+            auth.COOKIE_NAME, auth.make_session_cookie(username, updated, secret),
+            max_age=int(updated.get("session_days") or 30) * 86400,
+            httponly=True, samesite="lax", secure=_is_https(request), path="/",
+        )
+    return resp
+
+
+@router.post("/auth/api_key")
+async def create_api_key():
+    """Erzeugt einen neuen API-Key (ersetzt den alten). Wird nur dieses eine Mal angezeigt."""
+    cfg = load_config()
+    key = auth.new_api_key()
+    cfg.setdefault("auth", {})["api_key_hash"] = auth.hash_api_key(key)
+    if not save_config(cfg):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Speichern fehlgeschlagen"})
+    log("[AUTH] Neuer API-Key erzeugt")
+    return {"status": "ok", "api_key": key}
+
+
+@router.delete("/auth/api_key")
+async def delete_api_key():
+    cfg = load_config()
+    cfg.setdefault("auth", {})["api_key_hash"] = ""
+    if not save_config(cfg):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Speichern fehlgeschlagen"})
+    log("[AUTH] API-Key gelöscht")
+    return {"status": "ok"}
+
+
 # ──────────────────────── Health / Status ────────────────────────
 
 
@@ -86,8 +278,84 @@ async def health():
 
 @router.get("/status")
 async def get_status():
-    """Aktueller Download-Status."""
-    return downloader.get_status()
+    """Aktueller Download-Status inkl. Warteschlange."""
+    result = downloader.get_status()
+    result["queue"] = downloader.get_queue()
+    return result
+
+
+# ──────────────────────── Live-Status (Server-Sent Events) ────────────────────────
+# Ersetzt das Polling von /status und /last_run in der Web-UI: der Server schickt
+# nur dann etwas, wenn sich etwas geändert hat. Fällt die Verbindung weg, pollt
+# die Web-UI wie bisher.
+
+_SSE_TICK_RUNNING = 1.0
+_SSE_TICK_IDLE = 3.0
+_SSE_HEARTBEAT = 20.0
+_SSE_LOG_TAIL = 8192
+
+
+def _sse(event: str, data: dict) -> str:
+    import json as _json
+    payload = _json.dumps(data, ensure_ascii=False, default=str)
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+@router.get("/events")
+async def events(request: Request):
+    """Event-Stream: ``status`` (inkl. Warteschlange), ``log`` (Ende des Lauf-Logs), ``history``."""
+    import asyncio
+    import time as _time
+
+    async def stream():
+        last_status = None
+        last_log_size = None
+        last_downloaded = None
+        last_beat = _time.monotonic()
+        yield "retry: 3000\n\n"
+        while True:
+            if await request.is_disconnected():
+                return
+            # deepcopy: get_status() kopiert nur flach – "progress" wäre sonst
+            # dasselbe Objekt und Änderungen fielen beim Vergleich nicht auf
+            status = deepcopy(downloader.get_status())
+            status["queue"] = downloader.get_queue()
+            if status != last_status:
+                yield _sse("status", status)
+                last_status = status
+                last_beat = _time.monotonic()
+
+            try:
+                log_slice = read_log_slice(tail_bytes=_SSE_LOG_TAIL)
+            except Exception:
+                log_slice = None
+            if log_slice and log_slice.get("size") != last_log_size:
+                yield _sse("log", {"text": log_slice.get("text", ""), "size": log_slice.get("size")})
+                last_log_size = log_slice.get("size")
+                last_beat = _time.monotonic()
+
+            downloaded = (status.get("progress") or {}).get("downloaded_episodes")
+            if downloaded != last_downloaded:
+                if last_downloaded is not None:
+                    yield _sse("history", {"downloaded_episodes": downloaded})
+                last_downloaded = downloaded
+
+            if _time.monotonic() - last_beat > _SSE_HEARTBEAT:
+                yield ": ping\n\n"  # hält Proxys/Browser bei Laune
+                last_beat = _time.monotonic()
+
+            running = status.get("status") in ("running", "stopping")
+            await asyncio.sleep(_SSE_TICK_RUNNING if running else _SSE_TICK_IDLE)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # nginx/NPM: Antwort nicht puffern, sonst kommen Events nur in Blöcken an
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/automation/status")
@@ -181,7 +449,260 @@ async def stop_download():
     )
 
 
+# ──────────────────────── Benutzer & Rechte (PUID/PGID) ────────────────────────
+
+
+def _in_docker() -> bool:
+    return Path("/.dockerenv").exists() or os.environ.get("ANILOADER_IN_DOCKER") == "1"
+
+
+def _effective_ids() -> dict:
+    getuid = getattr(os, "getuid", None)
+    getgid = getattr(os, "getgid", None)
+    return {"uid": getuid() if getuid else None, "gid": getgid() if getgid else None}
+
+
+@router.get("/system/permissions")
+async def get_permissions():
+    """Gespeicherte PUID/PGID/UMASK, Umgebungswerte und aktueller Prozess-Benutzer."""
+    perm = load_config().get("permissions", {}) or {}
+    return {
+        "puid": perm.get("puid"),
+        "pgid": perm.get("pgid"),
+        "umask": perm.get("umask") or "",
+        "fix_on_next_start": bool(perm.get("fix_on_next_start")),
+        "env": {k: os.environ.get(k, "") for k in ("PUID", "PGID", "UMASK")},
+        "current": _effective_ids(),
+        "in_docker": _in_docker(),
+    }
+
+
+@router.post("/system/permissions")
+async def set_permissions(request: Request):
+    """
+    Speichert PUID/PGID/UMASK. Mit ``apply: true`` wird zusätzlich beim nächsten
+    Start die Mediathek übernommen (wie FIX_PERMISSIONS) und AniLoader sofort
+    neu gestartet – Docker startet den Container über die restart-Policy neu.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Ungültige Anfrage"})
+
+    def _id(value):
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return -1
+
+    cfg = load_config()
+    perm = dict(cfg.get("permissions", {}) or {})
+    perm["puid"] = _id(body.get("puid"))
+    perm["pgid"] = _id(body.get("pgid"))
+    perm["umask"] = str(body.get("umask") or "").strip()
+    apply_now = bool(body.get("apply"))
+    if apply_now:
+        if not _in_docker():
+            return JSONResponse(status_code=400, content={"status": "error",
+                                "message": "„Jetzt anwenden“ geht nur im Docker-Container"})
+        if downloader.is_running():
+            return JSONResponse(status_code=409, content={"status": "error",
+                                "message": "Erst den laufenden Download abwarten oder stoppen"})
+        if aniworld_updater.is_updating():
+            return JSONResponse(status_code=409, content={"status": "error",
+                                "message": "aniworld wird gerade aktualisiert – bitte kurz warten"})
+        perm["fix_on_next_start"] = bool(perm.get("puid"))
+    cfg["permissions"] = perm
+
+    errors = [e for e in validate_config(cfg) if e.startswith("permissions")]
+    if errors:
+        return JSONResponse(status_code=400, content={"status": "error", "errors": errors,
+                                                      "message": "; ".join(errors)})
+    if not save_config(cfg):
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Speichern fehlgeschlagen"})
+
+    who = f"{perm['puid']}:{perm['pgid'] if perm['pgid'] is not None else perm['puid']}" if perm["puid"] else "root"
+    log(f"[SYSTEM] Benutzer & Rechte gespeichert: {who}, UMASK {perm['umask'] or 'Standard'}")
+    if apply_now:
+        log("[SYSTEM] Neustart zum Anwenden von PUID/PGID …")
+        _schedule_restart()
+    return {"status": "ok", "restarting": apply_now}
+
+
+def _schedule_restart(delay: float = 1.5) -> None:
+    """Beendet den Prozess kurz nach der Antwort – Docker (restart: unless-stopped) startet neu."""
+    import threading
+
+    def _exit() -> None:
+        import time as _t
+        _t.sleep(delay)
+        try:
+            stop_scheduler_safely()
+        finally:
+            os._exit(0)
+
+    threading.Thread(target=_exit, name="restart", daemon=True).start()
+
+
+def stop_scheduler_safely() -> None:
+    try:
+        automation.stop_scheduler()
+    except Exception:
+        pass
+
+
+# ──────────────────────── Jellyfin ────────────────────────
+
+
+@router.post("/jellyfin/test")
+async def jellyfin_test(request: Request):
+    """Verbindung prüfen. Body: {url, api_key} – api_key als Maske = gespeicherter Key."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    stored = load_config().get("jellyfin") or {}
+    url = str((body or {}).get("url") or stored.get("url") or "")
+    key = str((body or {}).get("api_key") or "")
+    if not key or key == TOKEN_MASK:
+        key = str(stored.get("api_key") or "")
+    import asyncio
+    ok, message = await asyncio.to_thread(jellyfin.test_connection, url, key)
+    return {"status": "ok" if ok else "error", "message": message}
+
+
+@router.post("/jellyfin/refresh")
+async def jellyfin_refresh():
+    cfg = load_config()
+    if not jellyfin.is_configured(cfg):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Jellyfin ist nicht eingerichtet"})
+    import asyncio
+    ok = await asyncio.to_thread(jellyfin.refresh_library, cfg)
+    return {"status": "ok" if ok else "error", "message": "Scan angestoßen" if ok else "Scan fehlgeschlagen (siehe Log)"}
+
+
+# ──────────────────────── Warteschlange ────────────────────────
+
+
+def _enqueue_response(result: dict):
+    if result.get("error"):
+        return JSONResponse(status_code=400, content={"status": "error", "message": result["error"]})
+    return {"status": "ok", **result}
+
+
+@router.get("/queue")
+async def get_queue():
+    return {"queue": downloader.get_queue(), "running": downloader.is_running()}
+
+
+@router.post("/queue")
+async def add_to_queue(request: Request):
+    """Auftrag starten oder – wenn schon etwas läuft – einreihen.
+
+    Body: {"mode": "default|german|new|german_new|check|series|retry_failed", "anime_id": optional}
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    mode = str(body.get("mode") or "default")
+    anime_id = body.get("anime_id")
+    try:
+        anime_id = int(anime_id) if anime_id not in (None, "") else None
+    except (TypeError, ValueError):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Ungültige Serie"})
+    return _enqueue_response(downloader.enqueue(mode, anime_id))
+
+
+@router.delete("/queue/{job_id}")
+async def remove_queue_job(job_id: int):
+    if downloader.remove_from_queue(job_id):
+        return {"status": "ok"}
+    return JSONResponse(status_code=404, content={"status": "error", "message": "Auftrag nicht gefunden"})
+
+
+@router.delete("/queue")
+async def clear_queue():
+    return {"status": "ok", "removed": downloader.clear_queue()}
+
+
+@router.post("/anime/{anime_id}/download")
+async def download_single_series(anime_id: int):
+    """Eine Serie sofort laden (bzw. einreihen, wenn gerade etwas läuft)."""
+    cfg = load_config()
+    anime = db.get_anime_by_id(get_data_folder(cfg), anime_id)
+    if not anime or anime.get("deleted"):
+        return JSONResponse(status_code=404, content={"status": "error", "message": "Serie nicht gefunden"})
+    return _enqueue_response(downloader.enqueue("series", anime_id))
+
+
+# ──────────────────────── Episoden ────────────────────────
+
+
+@router.get("/anime/{anime_id}/episodes")
+async def anime_episodes(anime_id: int):
+    """Staffel-Übersicht einer Serie aus der Episoden-Tabelle."""
+    data_folder = get_data_folder(load_config())
+    anime = db.get_anime_by_id(data_folder, anime_id)
+    if not anime:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "Serie nicht gefunden"})
+    return {"anime_id": anime_id, "title": anime["title"],
+            "seasons": episodes_db.season_overview(data_folder, anime_id)}
+
+
+@router.get("/episodes/recent")
+async def episodes_recent(limit: int = Query(100), status: Optional[str] = Query(None)):
+    """Verlauf: zuletzt geladene Folgen (oder status=failed/unavailable)."""
+    if status not in (None, *episodes_db.VALID_STATUSES):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Ungültiger Status"})
+    data_folder = get_data_folder(load_config())
+    return {"episodes": episodes_db.recent(data_folder, limit, status),
+            "stats": episodes_db.stats(data_folder)}
+
+
+@router.get("/episodes/failed")
+async def episodes_failed(anime_id: Optional[int] = Query(None)):
+    data_folder = get_data_folder(load_config())
+    return {"episodes": episodes_db.failed(data_folder, anime_id)}
+
+
+@router.post("/episodes/retry")
+async def episodes_retry(request: Request):
+    """Fehlgeschlagene Folgen erneut laden. Body optional: {"anime_id": 12}."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    anime_id = body.get("anime_id") if isinstance(body, dict) else None
+    try:
+        anime_id = int(anime_id) if anime_id not in (None, "") else None
+    except (TypeError, ValueError):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Ungültige Serie"})
+    if not episodes_db.failed(get_data_folder(load_config()), anime_id):
+        return JSONResponse(status_code=400, content={"status": "error",
+                            "message": "Keine fehlgeschlagenen Folgen vorhanden"})
+    return _enqueue_response(downloader.enqueue("retry_failed", anime_id))
+
+
 # ──────────────────────── aniworld-Bibliothek ────────────────────────
+
+
+@router.get("/aniloader/version")
+async def get_aniloader_version():
+    """Installierte und neueste AniLoader-Version (gespeichertes Prüfergebnis)."""
+    return aniloader_version.get_info()
+
+
+@router.post("/aniloader/check")
+def check_aniloader_version():
+    """Fragt sofort den neuesten AniLoader-Tag auf GitHub ab."""
+    return aniloader_version.check_now()
 
 
 @router.get("/aniworld/version")
@@ -485,8 +1006,14 @@ async def search(request: Request):
 
 @router.get("/config")
 async def get_config():
-    """Gibt die aktuelle Konfiguration zurück (Konto-Tokens maskiert)."""
-    return mask_account_tokens(load_config())
+    """Gibt die aktuelle Konfiguration zurück (Konto-Tokens maskiert, Login ohne Hashes)."""
+    cfg = mask_account_tokens(load_config())
+    cfg["auth"] = auth.public_auth_config(cfg.get("auth"))
+    jf = dict(cfg.get("jellyfin") or {})
+    if jf.get("api_key"):
+        jf["api_key"] = TOKEN_MASK
+    cfg["jellyfin"] = jf
+    return cfg
 
 
 @router.post("/config")
@@ -506,6 +1033,14 @@ async def update_config(request: Request):
     # Maskierte Tokens (aus GET /config) → gespeicherten Wert behalten.
     body = merge_account_tokens(body, stored)
     body = _deep_merge(stored, body)
+    # Login nur über /auth/* änderbar – sonst könnte ein Settings-Speichern mit
+    # der (hashfreien) Ansicht aus GET /config den Login überschreiben.
+    body["auth"] = stored.get("auth", {})
+    # Jellyfin-API-Key: Maske aus GET /config = gespeicherten Wert behalten
+    if (body.get("jellyfin") or {}).get("api_key") == TOKEN_MASK:
+        body["jellyfin"]["api_key"] = (stored.get("jellyfin") or {}).get("api_key", "")
+    # PUID/PGID nur über /system/permissions (dort mit Neustart-Logik)
+    body["permissions"] = stored.get("permissions", {})
 
     errors = validate_config(body)
     if errors:
@@ -753,10 +1288,15 @@ async def get_poster(url: str = Query(...)):
 def proxy_poster(url: str = Query(...)):
     """Lädt ein Poster-Bild über einen Proxy und gibt es zurück.
 
+    Nur URLs, die /poster selbst ermittelt hat oder die zu einer bekannten
+    Plattform gehören – sonst wäre das ein offener Proxy ins Heimnetz
+    (siehe app/api/security.py).
+
     Bewusst sync (kein async def): der Request blockiert, FastAPI führt die
     Funktion daher im Threadpool aus statt den Event-Loop anzuhalten.
     """
-    if not url.startswith(("http://", "https://")):
+    if not is_poster_url_allowed(url, list(_poster_cache.values()), domains.is_known):
+        log(f"[SECURITY] Poster-Proxy: URL nicht erlaubt: {url}")
         return JSONResponse(
             status_code=400,
             content={"status": "error", "message": "Ungültige Bild-URL"},
@@ -772,14 +1312,41 @@ def proxy_poster(url: str = Query(...)):
             "Referer": _poster_referer(url),
         }
 
-        resp = scraper.get_shared_session().get(url, headers=headers, timeout=10)
-        resp.raise_for_status()
-        
-        # Content-Type aus Response übernehmen oder fallback
-        content_type = resp.headers.get("Content-Type", "image/jpeg")
-        
-        return Response(content=resp.content, media_type=content_type)
-        
+        resp = scraper.get_shared_session().get(url, headers=headers, timeout=10, stream=True)
+        try:
+            resp.raise_for_status()
+
+            content_type = resp.headers.get("Content-Type", "")
+            if not is_image_content_type(content_type):
+                log(f"[API-ERROR] Poster-Proxy: kein Bild ({content_type or 'ohne Content-Type'}) für {url}")
+                return JSONResponse(
+                    status_code=502,
+                    content={"status": "error", "message": "Antwort ist kein Bild"},
+                )
+
+            # Größe begrenzen, ohne die ganze Antwort vorher in den Speicher zu laden
+            chunks = []
+            total = 0
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > POSTER_MAX_BYTES:
+                    log(f"[API-ERROR] Poster-Proxy: Bild größer als {POSTER_MAX_BYTES // (1024 * 1024)} MB: {url}")
+                    return JSONResponse(
+                        status_code=502,
+                        content={"status": "error", "message": "Bild ist zu groß"},
+                    )
+                chunks.append(chunk)
+        finally:
+            resp.close()
+
+        return Response(
+            content=b"".join(chunks),
+            media_type=content_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     except Exception as e:
         log(f"[API-ERROR] Proxy-Poster-Fehler für {url}: {e}")
         return JSONResponse(

@@ -94,3 +94,48 @@ def is_origin_allowed(
 
     normalized = _normalize_origin(value)
     return any(normalized == _normalize_origin(str(a)) for a in allowed_origins if a)
+
+
+# ──────────────────────── Poster-Proxy ────────────────────────
+# /proxy_poster lädt Bilder serverseitig nach. Ohne Einschränkung wäre das ein
+# offener Proxy: jeder im Netz (oder eine fremde Webseite per <img>) könnte
+# AniLoader beliebige URLs abrufen lassen, auch Geräte im Heimnetz wie Router
+# oder NAS-Oberflächen (SSRF). Erlaubt sind daher nur Bild-URLs, die
+# AniLoader selbst über /poster ermittelt hat, oder URLs der bekannten
+# Plattformen (aniworld.to / serienstream.to inkl. Aliase).
+
+# Maximale Größe eines Posters – größere Antworten werden abgebrochen.
+POSTER_MAX_BYTES = 10 * 1024 * 1024
+
+
+def is_poster_url_allowed(
+    url: Optional[str],
+    known_posters: Iterable[Optional[str]],
+    is_platform_url=None,
+) -> bool:
+    """True, wenn ``url`` über den Poster-Proxy geladen werden darf.
+
+    ``known_posters``: von /poster ermittelte Poster-URLs.
+    ``is_platform_url``: Prüffunktion für Plattform-URLs (z.B. domains.is_known).
+    """
+    if not url or not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    # Zugangsdaten in der URL (http://user:pass@host) nie weiterreichen.
+    if parts.username or parts.password:
+        return False
+    if url in set(p for p in known_posters if p):
+        return True
+    return bool(is_platform_url and is_platform_url(url))
+
+
+def is_image_content_type(content_type: Optional[str]) -> bool:
+    """Nur echte Bilder ausliefern – kein HTML/JSON aus fremden Quellen."""
+    if not content_type:
+        return False
+    return content_type.split(";", 1)[0].strip().lower().startswith("image/")

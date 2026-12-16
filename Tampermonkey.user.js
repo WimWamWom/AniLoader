@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniLoader Export-Button
 // @namespace    AniLoader
-// @version      2.6
+// @version      2.7
 // @icon         https://raw.githubusercontent.com/WimWamWom/AniLoader/main/web/static/AniLoader.png
 // @description  Fügt einen Download-Button auf aniworld.to / serienstream.to ein, der Serien an den AniLoader-Server sendet.
 // @author       WimWamWom
@@ -42,6 +42,8 @@
         USE_AUTH: false,
         AUTH_USER: "",
         AUTH_PASS: "",
+        // API-Key aus AniLoader (Einstellungen → System → Login), optional
+        API_KEY: "",
     };
 
     const CONFIG_KEY = "aniloader_config";
@@ -72,6 +74,10 @@
         const h = { 'Cache-Control': 'no-cache' };
         if (CONFIG.USE_AUTH && CONFIG.AUTH_USER) {
             h.Authorization = 'Basic ' + btoa(`${CONFIG.AUTH_USER}:${CONFIG.AUTH_PASS}`);
+        }
+        // Eigener Header – kollidiert nicht mit Basic-Auth eines Reverse-Proxys
+        if (CONFIG.API_KEY) {
+            h['X-API-Key'] = CONFIG.API_KEY;
         }
         return h;
     }
@@ -157,6 +163,7 @@
             ['USE_AUTH',      'checkbox', 'Basic-Auth verwenden'],
             ['AUTH_USER',     'text',     'Auth-Benutzer'],
             ['AUTH_PASS',     'password', 'Auth-Passwort'],
+            ['API_KEY',       'password', 'AniLoader API-Key'],
         ];
 
         const inputs = {};

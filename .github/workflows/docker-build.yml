@@ -20,12 +20,21 @@ permissions:
   packages: write
 
 jobs:
+  # Erst testen – ein Image mit roten Tests wird nicht gebaut/gepusht.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build-and-push:
+    needs: tests
     runs-on: ubuntu-latest
     
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        # Komplette Historie inkl. Tags – der Dockerfile bestimmt daraus die
+        # AniLoader-Version per `git describe --tags`.
+        fetch-depth: 0
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3

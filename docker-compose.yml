@@ -33,6 +33,17 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - TZ=Europe/Berlin
+      # Optional: Benutzer, dem die heruntergeladenen Dateien gehören sollen.
+      # Ohne Angabe läuft AniLoader als root (wie bisher). Einfacher: in der
+      # Web-UI unter Einstellungen → System → Benutzer & Rechte setzen – die
+      # Werte dort haben Vorrang vor diesen Variablen.
+      # Linux meist 1000/1000, Unraid 99/100.
+      # - PUID=1000
+      # - PGID=1000
+      # - UMASK=022
+      # Einmalig true, wenn vorher als root geladen wurde (übernimmt die
+      # Medienordner rekursiv). In der Web-UI erledigt das „Jetzt anwenden“.
+      # - FIX_PERMISSIONS=false
     # Optional: Login-Token für aniworld.to / serienstream.to (ab aniworld v5.8.0).
     # Alternativ im Web-UI unter Einstellungen → Konten eintragen.
     # ⚠ Auf eigenes Risiko – das Konto kann eingeschränkt oder gesperrt werden.

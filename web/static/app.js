@@ -25,6 +25,11 @@ async function api(path, opts = {}) {
     headers: { 'Content-Type': 'application/json', ...opts.headers },
     ...opts,
   });
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    // Session abgelaufen / Login neu aktiviert → zur Anmeldung
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new Error('Anmeldung erforderlich');
+  }
   return res.json();
 }
 
@@ -96,18 +101,70 @@ function stopBackgroundPolling() {
   automationHistoryInterval = null;
   clearInterval(aniworldVersionInterval);
   aniworldVersionInterval = null;
+  if (_liveSource) { _liveSource.close(); _liveSource = null; }
+  _liveConnected = false;
 }
 
-function startBackgroundPolling() {
+// ──────────────────────── Live-Verbindung (Server-Sent Events) ────────────────────────
+// Status, Warteschlange und Mini-Log kommen per Push von /events. Klappt das
+// nicht (alter Proxy puffert, Browser ohne EventSource), wird wie bisher gepollt.
+
+let _liveSource = null;
+let _liveConnected = false;
+let _liveFailures = 0;
+let _lastRenderedRunning = false;
+
+function startLiveUpdates() {
+  if (_liveSource || typeof EventSource === 'undefined') return false;
+  const es = new EventSource('/events');
+  _liveSource = es;
+  es.addEventListener('status', ev => {
+    if (!_liveConnected) {
+      _liveConnected = true;
+      _liveFailures = 0;
+      clearInterval(statusInterval); statusInterval = null;
+      clearInterval(miniLogInterval); miniLogInterval = null;
+    }
+    try { renderStatus(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+  });
+  es.addEventListener('log', ev => {
+    try { renderMiniLog(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+  });
+  es.addEventListener('history', () => loadHistory());
+  es.onerror = () => {
+    // EventSource verbindet sich selbst neu; bis dahin wieder pollen
+    if (_liveConnected) {
+      _liveConnected = false;
+      startPollingFallback();
+    }
+    if (++_liveFailures >= 5) {
+      es.close();
+      _liveSource = null;
+      startPollingFallback();
+      // später erneut versuchen
+      setTimeout(() => { _liveFailures = 0; startLiveUpdates(); }, 60000);
+    }
+  };
+  return true;
+}
+
+function startPollingFallback() {
   if (!statusInterval) {
     refreshStatus();
+    _statusPollActive = false;
     statusInterval = setInterval(refreshStatus, INTERVAL_STATUS_IDLE);
   }
-
   if (!miniLogInterval) {
     refreshLog();
     miniLogInterval = setInterval(refreshLog, INTERVAL_LOG_MINI);
   }
+}
+
+function startBackgroundPolling() {
+  // Polling sofort starten; sobald die Live-Verbindung steht, wird es beendet
+  startPollingFallback();
+  startLiveUpdates();
+  loadHistory();
 
   if (!logAutoRefreshInterval) {
     // Nur aktualisieren wenn der Logs-Tab aktiv ist.
@@ -127,7 +184,11 @@ function startBackgroundPolling() {
 
   if (!aniworldVersionInterval) {
     loadAniworldVersion();
-    aniworldVersionInterval = setInterval(loadAniworldVersion, INTERVAL_ANIWORLD);
+    loadAniloaderVersion();
+    aniworldVersionInterval = setInterval(() => {
+      loadAniworldVersion();
+      loadAniloaderVersion();
+    }, INTERVAL_ANIWORLD);
   }
 
   if (!automationHistoryInterval) {
@@ -140,7 +201,12 @@ function startBackgroundPolling() {
 
 async function refreshStatus() {
   try {
-    const s = await api('/status');
+    renderStatus(await api('/status'));
+  } catch (e) { /* ignore – nächster Tick */ }
+}
+
+function renderStatus(s) {
+  try {
     const badge = $('#status-badge');
     const newClass = 'status-badge badge-' + s.status;
     if (badge.className !== newClass) {
@@ -203,9 +269,10 @@ async function refreshStatus() {
     updateText('#prog-skipped', p.skipped_episodes || 0);
     updateText('#prog-failed', p.failed_episodes || 0);
 
-    // Buttons
+    // Buttons – Start bleibt aktiv: während eines Laufs wird eingereiht
     const isRunning = s.status === 'running' || s.status === 'stopping';
-    $$('.btn-start').forEach(b => b.disabled = isRunning);
+    $$('.btn-start').forEach(b => b.disabled = s.status === 'stopping');
+    renderQueue(s.queue);
     $('#btn-stop').disabled = !isRunning || s.status === 'stopping';
 
     // Download-Fortschrittsbalken
@@ -224,9 +291,14 @@ async function refreshStatus() {
       }
     }
 
-    // Adaptives Poll-Intervall: schnell beim Laden, langsam im Leerlauf
+    // Lauf gerade fertig geworden → Verlauf auffrischen
+    if (_lastRenderedRunning && !isRunning) loadHistory();
+    _lastRenderedRunning = isRunning;
+
+    // Adaptives Poll-Intervall: schnell beim Laden, langsam im Leerlauf.
+    // Mit Live-Verbindung (Server-Sent Events) wird gar nicht gepollt.
     const nowActive = isRunning;
-    if (nowActive !== _statusPollActive) {
+    if (!_liveConnected && nowActive !== _statusPollActive) {
       _statusPollActive = nowActive;
       clearInterval(statusInterval);
       statusInterval = setInterval(refreshStatus, nowActive ? INTERVAL_STATUS_RUNNING : INTERVAL_STATUS_IDLE);
@@ -257,12 +329,23 @@ function updateText(sel, value) {
   }
 }
 
-async function startDownload(mode) {
-  await api('/start_download', {
-    method: 'POST',
-    body: JSON.stringify({ mode }),
-  });
+async function startDownload(mode, animeId = null) {
+  const body = { mode };
+  if (animeId != null) body.anime_id = animeId;
+  const res = await api('/queue', { method: 'POST', body: JSON.stringify(body) });
+  _reportEnqueue(res);
   refreshStatus();
+  return res;
+}
+
+function _reportEnqueue(res) {
+  if (!res || res.status !== 'ok') {
+    showMsg('#dl-msg', `Fehler: ${res?.message || 'unbekannt'}`, 'danger');
+  } else if (res.queued) {
+    showMsg('#dl-msg', `Eingereiht (Position ${res.position}): ${res.job?.title || ''}`, 'success');
+  } else if (res.started) {
+    showMsg('#dl-msg', 'Download gestartet', 'success');
+  }
 }
 
 async function stopDownload() {
@@ -270,9 +353,139 @@ async function stopDownload() {
   refreshStatus();
 }
 
+async function downloadSeries(id) {
+  if (id == null) return;
+  const res = await api(`/anime/${id}/download`, { method: 'POST' });
+  _reportEnqueue(res);
+  if (res?.status === 'ok') {
+    showToastOrAlert(res.queued ? `Eingereiht (Position ${res.position})` : 'Download gestartet');
+  }
+  refreshStatus();
+}
+
+async function retryFailed(id = null) {
+  const res = await api('/episodes/retry', {
+    method: 'POST',
+    body: JSON.stringify(id != null ? { anime_id: id } : {}),
+  });
+  _reportEnqueue(res);
+  if (res?.status !== 'ok') showToastOrAlert(res?.message || 'Fehler');
+  else showToastOrAlert(res.queued ? `Eingereiht (Position ${res.position})` : 'Wiederholung gestartet');
+  refreshStatus();
+}
+
+function showToastOrAlert(text) {
+  // Kleine Rückmeldung unabhängig vom aktiven Tab (DB-Tab hat kein dl-msg)
+  let el = $('#floating-msg');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'floating-msg';
+    el.className = 'floating-msg';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function renderQueue(queue) {
+  const wrap = $('#queue-wrap');
+  const list = $('#queue-list');
+  if (!wrap || !list) return;
+  if (!queue || !queue.length) {
+    wrap.style.display = 'none';
+    list.innerHTML = '';
+    return;
+  }
+  wrap.style.display = '';
+  list.innerHTML = queue.map(j =>
+    `<li><span>${esc(j.title)}</span>
+       <button class="db-btn db-btn-del" onclick="removeQueueJob(${j.id})" title="Aus der Warteschlange entfernen">✕</button></li>`
+  ).join('');
+}
+
+async function removeQueueJob(id) {
+  await api(`/queue/${id}`, { method: 'DELETE' });
+  refreshStatus();
+}
+
+// ──────────────────────── Verlauf & Folgen-Übersicht ────────────────────────
+
+async function loadHistory() {
+  const filter = $('#history-filter')?.value || 'downloaded';
+  try {
+    const data = await api(`/episodes/recent?limit=30&status=${encodeURIComponent(filter)}`);
+    const st = data.stats || {};
+    updateText('#history-stats', `${st.downloaded || 0} vorhanden · ${st.failed || 0} fehlgeschlagen`);
+    const btn = $('#btn-retry-all');
+    if (btn) btn.style.display = st.failed ? '' : 'none';
+    const list = $('#history-list');
+    if (!list) return;
+    const eps = data.episodes || [];
+    if (!eps.length) {
+      list.innerHTML = `<div class="db-empty">${filter === 'failed' ? 'Keine fehlgeschlagenen Folgen 🎉' : 'Noch keine Downloads protokolliert'}</div>`;
+      return;
+    }
+    list.innerHTML = eps.map(e => {
+      const code = e.season === 0 ? `Film ${e.episode}` : `S${String(e.season).padStart(2,'0')}E${String(e.episode).padStart(3,'0')}`;
+      const when = formatTimestamp(filter === 'failed' ? e.updated_at : e.downloaded_at);
+      const extra = filter === 'failed'
+        ? `<span class="history-error" title="${esc(e.error || '')}">${esc(e.error || '')}${e.attempts > 1 ? ` · ${e.attempts}×` : ''}</span>`
+        : '';
+      return `<div class="history-row">
+        <span class="history-when">${esc(when)}</span>
+        <a href="#" onclick="openEpisodesModal(${e.anime_id}); return false;">${esc(e.title || '')}</a>
+        <span class="history-code">${code}</span>
+        <span class="db-lang-chip">${esc(LANG_SHORT[e.language] || e.language || '–')}</span>
+        ${extra}
+      </div>`;
+    }).join('');
+  } catch (e) { /* ignore */ }
+}
+
+let _episodesModalId = null;
+
+async function openEpisodesModal(id) {
+  _episodesModalId = id;
+  const modal = $('#episodes-modal');
+  $('#ep-modal-title').textContent = dbTitlesById?.[id] || '';
+  $('#ep-grid').innerHTML = '<div class="db-empty">Lade …</div>';
+  modal.style.display = 'flex';
+  try {
+    const data = await api(`/anime/${id}/episodes`);
+    $('#ep-modal-title').textContent = data.title || '';
+    const seasons = data.seasons || [];
+    let anyFailed = false;
+    $('#ep-grid').innerHTML = seasons.length ? seasons.map(s => {
+      const cells = s.episodes.map(ep => {
+        if (ep.status === 'failed') anyFailed = true;
+        const langs = Object.entries(ep.languages || {}).map(([l, st]) => `${LANG_SHORT[l] || l}: ${st}`).join(', ');
+        const tip = `${s.season === 0 ? 'Film' : 'Folge'} ${ep.episode} – ${langs}${ep.error ? ' – ' + ep.error : ''}`;
+        return `<span class="ep-cell ep-${ep.status}" title="${esc(tip)}">${ep.episode}</span>`;
+      }).join('');
+      return `<div class="ep-season"><div class="ep-season-label">${s.season === 0 ? 'Filme' : 'Staffel ' + s.season}</div>
+              <div class="ep-cells">${cells}</div></div>`;
+    }).join('') : '<div class="db-empty">Noch keine Folgen protokolliert</div>';
+    $('#ep-retry-btn').style.display = anyFailed ? '' : 'none';
+  } catch (e) {
+    $('#ep-grid').innerHTML = '<div class="db-empty">Konnte nicht geladen werden</div>';
+  }
+}
+
+function closeEpisodesModal() {
+  $('#episodes-modal').style.display = 'none';
+  _episodesModalId = null;
+}
+
 async function refreshLog() {
   try {
-    const data = await api('/last_run?tail_bytes=8192');
+    renderMiniLog(await api('/last_run?tail_bytes=8192'));
+  } catch (e) { /* ignore */ }
+}
+
+function renderMiniLog(data) {
+  try {
     const el = $('#log-output-mini');
     if (el) {
       const lines = (data.text || data.log || '').trim().split('\n');
@@ -968,7 +1181,9 @@ function renderDatabase(entries) {
     const actionBtns = isDeleted
       ? `<button class="db-btn db-btn-restore" onclick="restoreAnime(${e.id})" title="Wiederherstellen und Status zurücksetzen">&#8635; Wiederherstellen</button>
          <button class="db-btn db-btn-hard-del" onclick="hardDeleteAnime(${e.id})" title="Endgültig aus der Datenbank löschen">&#128465; Endgültig löschen</button>`
-      : `<button class="db-btn db-btn-del" onclick="deleteAnime(${e.id})" title="Als gelöscht markieren (kann wiederhergestellt werden)">&#10005; Löschen</button>`;
+      : `<button class="db-btn" onclick="downloadSeries(${e.id})" title="Diese Serie jetzt laden (oder einreihen)">&#9654; Laden</button>
+         <button class="db-btn" onclick="openEpisodesModal(${e.id})" title="Folgen-Übersicht">&#128202; Folgen</button>
+         <button class="db-btn db-btn-del" onclick="deleteAnime(${e.id})" title="Als gelöscht markieren (kann wiederhergestellt werden)">&#10005; Löschen</button>`;
 
     return `<tr class="${isDeleted ? 'db-row-deleted' : ''}">
       <td class="db-nr">${e.id}</td>
@@ -1002,7 +1217,7 @@ function sortDb(col) {
 }
 
 function queueAdd(id) {
-  api(`/anime/${id}/queue`, { method: 'POST' }).catch(() => {});
+  downloadSeries(id).catch(() => {});
 }
 
 async function deleteAnime(id) {
@@ -1269,6 +1484,9 @@ function initSettingsPills() {
 
 async function loadSettings() {
   loadAniworldVersion();
+  loadAniloaderVersion();
+  loadAuthSettings();
+  loadPermissions();
   try {
     currentConfig = await api('/config');
     renderSettings(currentConfig);
@@ -1301,6 +1519,12 @@ function renderSettings(cfg) {
 
   // Download
   $('#cfg-min-free').value = cfg.download?.min_free_gb || 2.0;
+  $('#cfg-backup-keep').value = cfg.data?.backup_keep ?? 7;
+  $('#cfg-jf-enabled').checked = !!cfg.jellyfin?.enabled;
+  $('#cfg-jf-url').value = cfg.jellyfin?.url || '';
+  $('#cfg-jf-key').value = cfg.jellyfin?.api_key || '';
+  $('#cfg-min-duration').value = cfg.download?.min_duration_minutes ?? 10;
+  $('#cfg-min-duration-exceptions').value = (cfg.download?.min_duration_exceptions || []).join('\n');
   $('#cfg-timeout').value = cfg.download?.timeout_seconds || 900;
   $('#cfg-autostart').value = cfg.download?.autostart_mode || '';
   $('#cfg-refresh-titles').checked = cfg.download?.refresh_titles || false;
@@ -1597,17 +1821,29 @@ function buildConfigFromForm() {
       film_naming_mode: $('#cfg-film-naming-mode').value || 'local',
     },
     download: {
+      ...(currentConfig.download || {}),
       min_free_gb: parseFloat($('#cfg-min-free').value) || 2.0,
       timeout_seconds: parseInt($('#cfg-timeout').value) || 900,
       autostart_mode: $('#cfg-autostart').value || null,
       refresh_titles: $('#cfg-refresh-titles').checked,
+      min_duration_minutes: (() => { const n = parseInt($('#cfg-min-duration').value, 10); return Number.isNaN(n) ? 10 : Math.max(0, n); })(),
+      min_duration_exceptions: $('#cfg-min-duration-exceptions').value
+        .split('\n').map(s => s.trim()).filter(Boolean),
     },
     accounts: _readAccountTokens(),
+    jellyfin: {
+      enabled: $('#cfg-jf-enabled').checked,
+      url: $('#cfg-jf-url').value.trim().replace(/\/+$/, ''),
+      api_key: $('#cfg-jf-key').value.trim(),
+    },
     aniworld_update: {
       mode: $('#cfg-aw-mode')?.value || currentConfig.aniworld_update?.mode || 'manual',
       version: $('#cfg-aw-version')?.value || currentConfig.aniworld_update?.version || 'latest',
     },
-    data: currentConfig.data || {},
+    data: {
+      ...(currentConfig.data || {}),
+      backup_keep: (() => { const n = parseInt($('#cfg-backup-keep').value, 10); return Number.isNaN(n) ? 7 : Math.max(0, n); })(),
+    },
     logging: currentConfig.logging || { log_retention_days: 7, level: 'info' },
     automation: collectAutomationSettings(),
   };
@@ -1645,6 +1881,174 @@ async function saveSettings() {
   } catch (e) {
     showMsg('#settings-msg', 'Speichern fehlgeschlagen', 'danger');
   }
+}
+
+// ──────────────────────── Jellyfin ────────────────────────
+
+async function testJellyfin() {
+  try {
+    const res = await api('/jellyfin/test', {
+      method: 'POST',
+      body: JSON.stringify({ url: $('#cfg-jf-url').value.trim(), api_key: $('#cfg-jf-key').value.trim() }),
+    });
+    showMsg('#jf-msg', res.message || (res.status === 'ok' ? 'OK' : 'Fehler'), res.status === 'ok' ? 'success' : 'danger');
+  } catch (e) {
+    showMsg('#jf-msg', 'Test fehlgeschlagen', 'danger');
+  }
+}
+
+async function refreshJellyfin() {
+  try {
+    const res = await api('/jellyfin/refresh', { method: 'POST' });
+    showMsg('#jf-msg', res.message || 'Fehler', res.status === 'ok' ? 'success' : 'danger');
+  } catch (e) {
+    showMsg('#jf-msg', 'Scan fehlgeschlagen', 'danger');
+  }
+}
+
+// ──────────────────────── Benutzer & Rechte ────────────────────────
+
+async function loadPermissions() {
+  try {
+    const p = await api('/system/permissions');
+    $('#perm-puid').value = p.puid ?? '';
+    $('#perm-pgid').value = p.pgid ?? '';
+    $('#perm-umask').value = p.umask || '';
+    const cur = p.current?.uid == null ? 'unbekannt'
+      : (p.current.uid === 0 ? 'root (0:0)' : `${p.current.uid}:${p.current.gid}`);
+    const env = (p.env?.PUID || p.env?.PGID) ? ` · Umgebung: PUID=${p.env.PUID || '-'} PGID=${p.env.PGID || '-'}` : '';
+    $('#perm-current').textContent = p.in_docker
+      ? `Läuft gerade als ${cur}${env}`
+      : `Läuft gerade als ${cur} – PUID/PGID wirken nur im Docker-Container`;
+    $('#perm-card').querySelectorAll('button')[1].disabled = !p.in_docker;
+  } catch (e) {
+    console.error('Benutzer & Rechte konnten nicht geladen werden:', e);
+  }
+}
+
+async function savePermissions(apply) {
+  const body = {
+    puid: $('#perm-puid').value.trim(),
+    pgid: $('#perm-pgid').value.trim(),
+    umask: $('#perm-umask').value.trim(),
+    apply,
+  };
+  if (apply && !confirm('AniLoader jetzt neu starten und die Medienordner für den neuen Benutzer übernehmen?')) return;
+  try {
+    const res = await api('/system/permissions', { method: 'POST', body: JSON.stringify(body) });
+    if (res.status !== 'ok') {
+      showMsg('#perm-msg', `Fehler: ${res.message || 'unbekannt'}`, 'danger');
+      return;
+    }
+    if (!res.restarting) {
+      showMsg('#perm-msg', 'Gespeichert – greift beim nächsten Neustart', 'success');
+      return;
+    }
+    showMsg('#perm-msg', 'Neustart läuft … die Seite lädt neu, sobald AniLoader wieder da ist', 'success');
+    _waitForRestart();
+  } catch (e) {
+    showMsg('#perm-msg', 'Speichern fehlgeschlagen', 'danger');
+  }
+}
+
+function _waitForRestart() {
+  let seenDown = false;
+  const started = Date.now();
+  const tick = async () => {
+    try {
+      const r = await fetch('/health', { cache: 'no-store' });
+      if (r.ok && seenDown) { window.location.reload(); return; }
+      if (!r.ok) seenDown = true;
+    } catch (e) {
+      seenDown = true;
+    }
+    if (Date.now() - started > 15 * 60 * 1000) {
+      showMsg('#perm-msg', 'AniLoader ist nicht zurückgekommen – Container-Log prüfen (docker logs aniloader)', 'danger');
+      return;
+    }
+    setTimeout(tick, 2000);
+  };
+  setTimeout(tick, 2000);
+}
+
+// ──────────────────────── Login ────────────────────────
+
+async function loadAuthSettings() {
+  try {
+    const a = await api('/auth/status');
+    $('#auth-enabled').checked = !!a.enabled;
+    $('#auth-username').value = a.username || '';
+    $('#auth-session-days').value = a.session_days || 30;
+    $('#auth-new-password').value = '';
+    $('#auth-current-password').value = '';
+    $('#auth-current-row').style.display = a.has_password ? '' : 'none';
+    $('#auth-logout-btn').style.display = (a.enabled && a.user && a.user !== 'api-key') ? '' : 'none';
+    $('#auth-api-key-status').textContent = a.has_api_key ? '✅ gesetzt' : '– keiner';
+    $('#auth-api-key-delete').style.display = a.has_api_key ? '' : 'none';
+  } catch (e) {
+    console.error('Login-Einstellungen konnten nicht geladen werden:', e);
+  }
+}
+
+async function saveAuthSettings() {
+  const body = {
+    enabled: $('#auth-enabled').checked,
+    username: $('#auth-username').value.trim(),
+    new_password: $('#auth-new-password').value,
+    current_password: $('#auth-current-password').value,
+    session_days: parseInt($('#auth-session-days').value, 10) || 30,
+  };
+  if (body.enabled && !body.username) {
+    showMsg('#auth-msg', 'Benutzername fehlt', 'danger');
+    return;
+  }
+  if (body.new_password && body.new_password.length < 8) {
+    showMsg('#auth-msg', 'Passwort muss mindestens 8 Zeichen haben', 'danger');
+    return;
+  }
+  try {
+    const res = await api('/auth/settings', { method: 'POST', body: JSON.stringify(body) });
+    if (res.status === 'ok') {
+      showMsg('#auth-msg', res.enabled ? 'Gespeichert – Login ist aktiv' : 'Gespeichert – Login ist aus', 'success');
+      loadAuthSettings();
+    } else {
+      showMsg('#auth-msg', `Fehler: ${res.message || (res.errors || []).join(', ') || 'unbekannt'}`, 'danger');
+    }
+  } catch (e) {
+    showMsg('#auth-msg', 'Speichern fehlgeschlagen', 'danger');
+  }
+}
+
+async function createApiKey() {
+  try {
+    const res = await api('/auth/api_key', { method: 'POST' });
+    if (res.status === 'ok') {
+      const box = $('#auth-api-key-value');
+      box.textContent = res.api_key;
+      box.style.display = 'block';
+      showMsg('#auth-msg', 'API-Key erzeugt – jetzt kopieren, er wird nur einmal angezeigt', 'success');
+      loadAuthSettings();
+    } else {
+      showMsg('#auth-msg', res.message || 'Fehler', 'danger');
+    }
+  } catch (e) {
+    showMsg('#auth-msg', 'API-Key konnte nicht erzeugt werden', 'danger');
+  }
+}
+
+async function deleteApiKey() {
+  try {
+    await api('/auth/api_key', { method: 'DELETE' });
+    $('#auth-api-key-value').style.display = 'none';
+    loadAuthSettings();
+  } catch (e) {
+    showMsg('#auth-msg', 'API-Key konnte nicht gelöscht werden', 'danger');
+  }
+}
+
+async function logout() {
+  await fetch('/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  window.location.href = '/login';
 }
 
 // ──────────────────────── Automation Tab ────────────────────────
@@ -2455,6 +2859,102 @@ function openAniworldSettings() {
   setTimeout(() => {
     $('.settings-pill[data-settings="settings-system"]')?.click();
     $('#aniworld-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 200);
+}
+
+// ──────────────────────── AniLoader-Version ────────────────────────
+
+const AL_DISMISS_KEY = 'aniloader.dismissedVersion';
+let _aniloaderInfo = null;
+
+async function loadAniloaderVersion() {
+  try {
+    renderAniloader(await api('/aniloader/version'));
+  } catch (e) {
+    console.error('AniLoader version error:', e);
+  }
+}
+
+function renderAniloader(info) {
+  if (!info) return;
+  _aniloaderInfo = info;
+
+  const ver = $('#app-version');
+  if (ver) ver.textContent = info.installed_label && info.installed_label !== 'unbekannt' ? info.installed_label : '';
+
+  // Hinweis auf der Startseite (pro Version ausblendbar)
+  const banner = $('#al-banner');
+  if (banner) {
+    let dismissed = null;
+    try { dismissed = localStorage.getItem(AL_DISMISS_KEY); } catch (e) { /* privater Modus */ }
+    if (info.update_available && dismissed !== info.latest) {
+      $('#al-banner-text').textContent = `🚀 Neue AniLoader-Version ${info.latest} verfügbar (installiert: ${info.installed_label}).`;
+      const changes = $('#al-banner-changes');
+      changes.href = info.changes_url || info.release_url;
+      banner.style.display = '';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+
+  const installed = $('#al-installed');
+  if (!installed) return;
+  installed.textContent = info.installed_label || '–';
+  installed.title = {
+    build: 'Beim Docker-Build aus den Git-Tags erkannt',
+    git: 'Aus dem lokalen Git-Repository erkannt',
+    env: 'Aus der Umgebungsvariable ANILOADER_VERSION',
+  }[info.installed_source] || 'Version konnte nicht erkannt werden (Build ohne .git?)';
+  $('#al-latest').textContent = info.latest || '–';
+  const state = $('#al-state');
+  if (info.latest) {
+    state.style.display = '';
+    state.className = 'aw-pill ' + (info.update_available ? 'aw-new' : 'aw-ok');
+    state.textContent = info.update_available ? 'Update verfügbar' : 'Aktuell';
+  } else {
+    state.style.display = 'none';
+  }
+  const link = $('#al-release-link');
+  if (link) {
+    link.href = info.update_available && info.changes_url ? info.changes_url : info.release_url;
+    link.textContent = info.update_available ? `📝 Änderungen bis ${info.latest}` : '📝 Versionen auf GitHub';
+  }
+  const checked = $('#al-checked');
+  if (info.check_error) {
+    checked.textContent = `Letzte Prüfung ${_fmtDateTime(info.checked_at)} fehlgeschlagen: ${info.check_error}`;
+  } else if (info.checked_at) {
+    checked.textContent = `Zuletzt geprüft: ${_fmtDateTime(info.checked_at)} (automatisch alle ${info.check_interval_hours} Std.)`;
+  } else {
+    checked.textContent = 'Noch nicht geprüft.';
+  }
+}
+
+async function checkAniloaderVersion() {
+  const btn = $('#al-check-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Prüfe …'; }
+  try {
+    renderAniloader(await api('/aniloader/check', { method: 'POST' }));
+  } catch (e) {
+    console.error('AniLoader check error:', e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔍 Jetzt prüfen'; }
+  }
+}
+
+function dismissAniloaderHint() {
+  if (_aniloaderInfo?.latest) {
+    try { localStorage.setItem(AL_DISMISS_KEY, _aniloaderInfo.latest); } catch (e) { /* ignorieren */ }
+  }
+  const banner = $('#al-banner');
+  if (banner) banner.style.display = 'none';
+}
+
+function openAniloaderSettings() {
+  const tabBtn = $('.tab-btn[data-tab="tab-settings"]');
+  if (tabBtn && !tabBtn.classList.contains('active')) tabBtn.click();
+  setTimeout(() => {
+    $('.settings-pill[data-settings="settings-system"]')?.click();
+    $('#aniloader-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 200);
 }
 

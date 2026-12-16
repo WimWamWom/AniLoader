@@ -134,7 +134,20 @@ header .status-badge {
   border-color: rgba(248, 81, 73, 0.25);
   color: var(--danger);
 }
-.aw-banner-actions { display: flex; gap: 8px; }
+.aw-banner.aw-banner-info {
+  background: var(--primary-soft);
+  border-color: rgba(108, 138, 255, 0.25);
+  color: var(--primary);
+}
+.aw-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.aw-banner-actions a.btn { text-decoration: none; }
+
+.app-version {
+  font-size: 0.72em;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: -6px;
+}
 
 /* ─── aniworld-Update (Einstellungen → System) ─── */
 .aw-version { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; color: var(--text); }
@@ -1009,7 +1022,7 @@ header .status-badge {
 }
 
 /* ─── Inputs ─── */
-input[type="text"], input[type="number"], input[type="url"],
+input[type="text"], input[type="number"], input[type="url"], input[type="password"],
 select, textarea {
   background: var(--bg-input);
   color: var(--text);
@@ -2085,3 +2098,34 @@ input[type="checkbox"] {
   font-size: 0.88em;
   line-height: 1.5;
 }
+
+/* ─── Warteschlange ─── */
+.queue-list { margin: 0 0 6px 20px; padding: 0; }
+.queue-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+
+/* ─── Verlauf ─── */
+.history-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; margin-top: 10px; }
+.history-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 6px; font-size: 0.9em; }
+.history-row:hover { background: var(--bg-card-hover); }
+.history-when { color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 120px; }
+.history-code { font-family: monospace; color: var(--text-muted); }
+.history-error { color: var(--danger, #ff6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+/* ─── Folgen-Übersicht ─── */
+.ep-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85em; color: var(--text-muted); margin-bottom: 12px; }
+.ep-legend .ep-cell { width: 14px; height: 14px; min-width: 14px; margin-left: 8px; }
+.ep-season { margin-bottom: 12px; }
+.ep-season-label { font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px; }
+.ep-cells { display: flex; flex-wrap: wrap; gap: 3px; }
+.ep-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 24px;
+           border-radius: 4px; font-size: 0.75em; font-variant-numeric: tabular-nums; cursor: default;
+           border: 1px solid var(--border); }
+.ep-downloaded { background: rgba(46, 204, 113, 0.25); border-color: rgba(46, 204, 113, 0.6); }
+.ep-failed { background: rgba(255, 99, 99, 0.25); border-color: rgba(255, 99, 99, 0.7); }
+.ep-unavailable { background: rgba(160, 160, 160, 0.15); color: var(--text-muted); }
+
+/* ─── Kurze Rückmeldung unten rechts ─── */
+.floating-msg { position: fixed; right: 20px; bottom: 20px; z-index: 2000; background: var(--bg-elevated);
+                border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; opacity: 0;
+                transform: translateY(8px); transition: opacity 0.2s, transform 0.2s; pointer-events: none; }
+.floating-msg.show { opacity: 1; transform: none; }
