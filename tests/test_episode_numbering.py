@@ -122,7 +122,9 @@ def test_source_tag_parsing(tmp_path, monkeypatch):
     import subprocess  # nosec B404 – Testdaten/Testwerkzeug
 
     class P:
-        stdout = "aniworld_episode_url=https://aniworld.to/anime/x/staffel-2/episode-1\n"
+        # ffprobe -show_entries format_tags -of json (MKV schreibt Tags groß)
+        stdout = ('{"format": {"tags": {"COMMENT": '
+                  '"aniworld_episode_url=https://aniworld.to/anime/x/staffel-2/episode-1"}}}')
 
     monkeypatch.setattr(media_probe, "_ffprobe_binary", lambda: "ffprobe")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: P())
