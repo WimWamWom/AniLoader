@@ -12,6 +12,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 - Titel/Ordnernamen prüfen: `folder_name_check.py`
 - [Sub]-Inkonsistenzen zwischen Dateisystem und DB finden: `find_sub_db_inconsistencies.sh`
 - [Sub]-Inkonsistenzen in DB eintragen (Fix): `fix_sub_db_inconsistencies.py`
+- Episoden-URL aus der Beschreibung (Jellyfin) vorhandener Folgen entfernen: `remove_url_description.py`
 
 ## Übersicht nach Aufgabe
 
@@ -25,6 +26,7 @@ Funktionsgleiche Varianten sind jeweils als `.sh` und `.ps1` vorhanden.
 | [Sub]-Inkonsistenzen analysieren | `find_sub_db_inconsistencies.sh` | Findet lokal vorhandene [Sub]-Dateien, die nicht mehr in `fehlende_deutsch_folgen` stehen |
 | [Sub]-Inkonsistenzen in DB eintragen | `fix_sub_db_inconsistencies.py` | Trägt die vom Bash-Skript gefundenen Inkonsistenzen in die DB ein |
 | Auf Nummerierung pro Staffel umstellen, Dubletten löschen | `find_duplicate_episodes.py` | Löscht Folgen, die zusätzlich unter absoluter Nummer (`S02E033`) liegen, und benennt absolut nummerierte Einzeldateien auf den Staffel-Index (`S02E001`) um |
+| Episoden-URL aus der Beschreibung entfernen | `remove_url_description.py` | Verschiebt die von aniworld in den Tag `comment` geschriebene Episoden-URL (zeigt Jellyfin als Beschreibung an) in den unsichtbaren Tag `ANILOADER_SOURCE_URL`; verlustfreier Remux, nur für schon vorhandene Dateien nötig |
 
 ## Detailliert pro Skript
 
@@ -218,11 +220,15 @@ python ./fix_sub_db_inconsistencies.py data/sub_db_inconsistencies_20260429_0951
 python ./find_duplicate_episodes.py /app/Anime                              # nur anzeigen
 python ./find_duplicate_episodes.py /app/Anime --ausfuehren                 # löschen + umbenennen
 python ./find_duplicate_episodes.py /app/Anime --ausfuehren --quarantaene   # Dubletten nach _Duplikate/ statt löschen
+python ./remove_url_description.py /app/Anime                               # nur zählen
+python ./remove_url_description.py /app/Anime --ausfuehren                  # URL aus der Beschreibung entfernen
 ```
 
 ## Hinweise
 
 - `find_duplicate_episodes.py` ändert ohne `--ausfuehren` nichts, sondern zeigt nur an. Mit `--ausfuehren` werden Dubletten **endgültig gelöscht** (mit `--quarantaene` stattdessen nach `_Duplikate/` verschoben) und absolut nummerierte Dateien auf den Staffel-Index umbenannt. Behalten wird immer die Datei mit Nummerierung pro Staffel ab 1. Erkannt wird über den Quell-Tag, den aniworld in neue Dateien schreibt (braucht `ffprobe`), und über gleiche Episodentitel im Dateinamen. Im Docker-Image liegt `Skripte/` unter `/app/Skripte/`: `docker exec -it aniloader python /app/Skripte/find_duplicate_episodes.py /app/Anime` (Probelauf), danach mit `--ausfuehren`.
+
+- `remove_url_description.py` ändert ohne `--ausfuehren` nichts. Neue Downloads bereinigt AniLoader selbst; das Skript ist nur für Folgen, die schon in der Bibliothek liegen. Die Datei wird ohne Neukodierung neu geschrieben (kurzzeitig Platz für eine weitere Kopie nötig), die URL bleibt im Tag `ANILOADER_SOURCE_URL` erhalten, weil AniLoader sie zur Zuordnung Datei → Folge nutzt. Im Container: `docker exec -it aniloader python /app/Skripte/remove_url_description.py /app/Anime --ausfuehren`. Danach in Jellyfin die Bibliothek mit „Metadaten aktualisieren → Alle Metadaten ersetzen“ neu einlesen.
 
 - Für die API-basierten Skripte muss AniLoader laufen und erreichbar sein.
 - Discord-Benachrichtigungen werden nur gesendet, wenn Episoden gefunden wurden.

@@ -683,6 +683,14 @@ docker exec -it aniloader python /app/Skripte/find_duplicate_episodes.py /app/An
 - **Filme (Lokal):** `Filme/Film01 - Titel.mkv` – Standard, unabhängig von Jellyfin
 - **Filme (Jellyfin):** `Season 00/S00E001 - Titel.mkv` – Jellyfin erkennt Season 00 als "Specials"
 - **Suffixe:** `""` (German Dub), `[Sub]` (German Sub), `[English Dub]`, `[English Sub]`
+- **Beschreibung/Metadaten:** Die aniworld-CLI schreibt die Episoden-URL in den Tag `comment`, den Jellyfin als Beschreibung anzeigt. AniLoader verschiebt sie nach jedem Download verlustfrei in den Tag `ANILOADER_SOURCE_URL` (für Jellyfin unsichtbar, für die Zuordnung Datei → Folge weiter lesbar). Bereits vorhandene Folgen bereinigen:
+
+```bash
+docker exec -it aniloader python /app/Skripte/remove_url_description.py /app/Anime              # Probelauf
+docker exec -it aniloader python /app/Skripte/remove_url_description.py /app/Anime --ausfuehren
+```
+
+  Danach in Jellyfin *Metadaten aktualisieren → Alle Metadaten ersetzen*, sonst bleibt die alte Beschreibung gespeichert.
 
 > **Mehrere Sprachen pro Serie:** Bei Einträgen mit eigener Sprachauswahl (`PUT /anime/{id}/languages`) liegt pro Sprache eine eigene Datei nebeneinander: `S01E001 - Titel.mkv` + `S01E001 - Titel [English Sub].mkv`. Die Sprachen werden strikt nacheinander geladen und sofort aus dem TMP-Ordner ins Ziel verschoben, damit aniworld sie nicht zusammenführt. Das Suffix dient gleichzeitig als Sprach-Kennung für inkrementelle Downloads und für gezieltes Löschen.
 >

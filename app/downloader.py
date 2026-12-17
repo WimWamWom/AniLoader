@@ -40,7 +40,11 @@ from .file_manager import (
     get_free_space_gb,
     get_storage_path,
 )
-from .media_probe import duration_problem, probe_duration_seconds
+from .media_probe import (
+    duration_problem,
+    move_source_url_out_of_comment,
+    probe_duration_seconds,
+)
 from .tmp_files import (
     clear_tmp,
     find_single_tmp_video,
@@ -500,6 +504,11 @@ def _download_episode(
             _rec(episodes_db.STATUS_FAILED, lang, error=problem)
             continue
         duration = probe_duration_seconds(found) if min_duration else None
+
+        # aniworld schreibt die Episoden-URL in den Tag "comment"; Jellyfin zeigt
+        # ihn als Beschreibung der Folge an. URL in einen eigenen Tag verschieben
+        # (bleibt für die Zuordnung Datei → Folge lesbar). Fehler sind unkritisch.
+        move_source_url_out_of_comment(found)
 
         target_dir = _resolve_target_dir(cfg, data_folder, anime, found, tmp_path, season, is_film)
         log(f"[TMP] Zielpfad: {target_dir}")
