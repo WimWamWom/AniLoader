@@ -18,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.config import VALID_LANGUAGES, get_data_folder, load_config
 from app import database as db
 from app import file_manager as fm
+from app import season_mapping
 
 BEHALTEN = object()  # Sentinel – diesen Wert bitte nicht ändern
 DELETE   = object()  # Sentinel – Feld auf Default-Wert zurücksetzen
@@ -174,7 +175,8 @@ def main() -> None:
         cfg = load_config()
         for language in removed_languages:
             preview = fm.delete_language_files(
-                cfg, row["url"], row.get("folder_name"), language, dry_run=True
+                cfg, row["url"], row.get("folder_name"), language, dry_run=True,
+                mapping=season_mapping.get_rules(data_folder, ANIME_ID),
             )
             to_delete.extend(preview["deleted"])
             for err in preview["errors"]:

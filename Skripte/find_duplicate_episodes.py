@@ -46,12 +46,12 @@ for _root in (Path(__file__).resolve().parent.parent, Path(__file__).resolve().p
 from app.file_manager import (  # noqa: E402
     LANGUAGE_FILE_SUFFIX,
     VIDEO_EXTENSIONS,
+    _episode_url_key,
     _file_episode_number,
     _file_title_part,
     detect_file_language,
     get_language_suffix,
     read_episode_source_url,
-    season_index_from_url,
 )
 
 QUARANTINE = "_Duplikate"
@@ -146,6 +146,29 @@ def _schema_name(path: Path, season_dir: Path, index: int, title: str) -> Path:
     return path.with_name(name + path.suffix)
 
 
+def _dir_season(season_dir: Path):
+    """Staffelnummer eines Ordners ("Season 03" → 3, "Filme" → 0), sonst None."""
+    if season_dir.name == "Filme":
+        return 0
+    m = re.match(r"(?i)^season (\d+)$", season_dir.name)
+    return int(m.group(1)) if m else None
+
+
+def _tag_index(path: Path, season_dir: Path):
+    """
+    Folgen-Index aus dem Quell-Tag – nur, wenn die Staffel im Tag zum Ordner passt.
+
+    Mit Staffel-Zuordnung liegt z. B. s.to Staffel 3 als "Season 01" in einem
+    anderen Serienordner (Dragons) oder s.to S01E027 als S02E001. Der Tag zeigt
+    dann auf eine andere Staffel/Nummer – er darf hier keine Umbenennung auslösen.
+    """
+    key = _episode_url_key(read_episode_source_url(path))
+    if key is None:
+        return None
+    _slug, tag_season, tag_index = key
+    return tag_index if tag_season == _dir_season(season_dir) else None
+
+
 def plan_season(season_dir: Path, use_tags: bool = True):
     """
     Liefert (dubletten, umbenennungen) für einen Season-Ordner:
@@ -157,7 +180,7 @@ def plan_season(season_dir: Path, use_tags: bool = True):
         number = _file_episode_number(f.stem)
         if number is None or f.stem.startswith("Film"):
             continue
-        source_index = season_index_from_url(read_episode_source_url(f)) if use_tags else None
+        source_index = _tag_index(f, season_dir) if use_tags else None
         groups[detect_file_language(f)].append((f, number, _file_title_part(f.stem), source_index))
 
     duplicates, renames = [], []

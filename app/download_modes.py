@@ -37,6 +37,7 @@ from .file_manager import (
     last_episode_as_index,
 )
 from .logger import log
+from .season_mapping import rules_for
 
 
 def _run_default(cfg: dict, data_folder: str, anime_list: Optional[List[Dict]] = None) -> None:
@@ -296,6 +297,7 @@ def _run_german(cfg: dict, data_folder: str) -> Dict[str, List[Dict[str, Any]]]:
                     title_hint=anime.get("title"),
                     episode_url=episode_url,
                     season_episodes=eps_by_season.get(season),
+                    mapping=rules_for(data_folder, anime),
                 )
                 if detect_file_language(f) not in keep_languages
             ]
@@ -638,6 +640,7 @@ def _run_check(cfg: dict, data_folder: str) -> None:
                             season, ep["episode"],
                             title_hint=anime.get("title"), language=lang,
                             episode_url=ep["url"], season_episodes=episodes,
+                            mapping=rules_for(data_folder, anime),
                         )
                         if lang_file is None:
                             missing_languages.append(lang)
@@ -672,6 +675,7 @@ def _run_check(cfg: dict, data_folder: str) -> None:
                         season, ep["episode"],
                         title_hint=anime.get("title"),
                         episode_url=ep["url"], season_episodes=episodes,
+                        mapping=rules_for(data_folder, anime),
                     )
 
                     if existing and check_file_integrity(existing, min_duration_seconds=min_duration):

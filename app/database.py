@@ -34,6 +34,12 @@ def _get_domains():
     return domains
 
 
+def _season_rules(data_folder: str, anime_id: int) -> List[Dict[str, Any]]:
+    """Regeln der Staffel-Zuordnung (deren Zielordner gehören zur Serie)."""
+    from .season_mapping import get_rules
+    return get_rules(data_folder, anime_id)
+
+
 # Base directory für AniLoader.txt Dateien
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -140,10 +146,34 @@ def _m002_episoden(c: sqlite3.Cursor) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
 
 
+def _m003_staffel_zuordnung(c: sqlite3.Cursor) -> None:
+    """Staffel-Zuordnung pro Serie (app/season_mapping.py).
+
+    Übersetzt die Nummerierung der Seite in die Ablage auf der Platte
+    (anderer Serienordner, andere Staffel, Versatz oder eigener Filmordner).
+    Intern – DB-Stand, Episoden-Tabelle, URLs – bleibt alles bei der Seite.
+    """
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS season_mapping (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+            src_season INTEGER NOT NULL,        -- Staffel auf der Seite (0 = Filme)
+            src_ep_from INTEGER,                -- NULL = ab Folge 1
+            src_ep_to INTEGER,                  -- NULL = bis Staffelende
+            target_folder TEXT,                 -- NULL = normaler Serienordner
+            target_season INTEGER,              -- nur bei target_kind 'series'
+            ep_offset INTEGER NOT NULL DEFAULT 0,
+            target_kind TEXT NOT NULL DEFAULT 'series'  -- 'series' | 'film'
+        )
+    """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_season_mapping_anime ON season_mapping(anime_id)")
+
+
 # (Nummer, Beschreibung, Funktion) – Reihenfolge = Nummer, lückenlos ab 1.
 MIGRATIONS = [
     (1, "Grundschema anime", _m001_grundschema),
     (2, "Episoden-Tabelle", _m002_episoden),
+    (3, "Staffel-Zuordnung", _m003_staffel_zuordnung),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -749,6 +779,7 @@ def apply_language_selection(
             anime.get("folder_name"),
             cascade,
             dry_run=dry_run,
+            mapping=_season_rules(data_folder, anime_id),
         )
         deleted_files.extend(cleanup["deleted"])
         errors.extend(cleanup["errors"])
@@ -765,6 +796,7 @@ def apply_language_selection(
                 anime.get("folder_name"),
                 language,
                 dry_run=dry_run,
+                mapping=_season_rules(data_folder, anime_id),
             )
             deleted_files.extend(cleanup["deleted"])
             errors.extend(cleanup["errors"])

@@ -114,10 +114,14 @@ def move_tmp_to_final(
     title: str,
     language: str,
     film_naming_mode: str = "local",
+    filename: Optional[str] = None,
 ) -> Optional[Path]:
     """
     Verschiebt eine Datei aus dem TMP-Verzeichnis in den finalen Zielordner
     und benennt sie dabei in das Zielformat um.
+
+    filename: fertiger Zieldateiname (Staffel-Zuordnung, eigener Filmordner) –
+    dann werden season/episode/title nicht mehr zur Benennung verwendet.
 
     Lokal-Modus:    Film{ff} - {film_title} {lang_suffix}{ext}
     Jellyfin-Modus: S00E{ff} - {film_title} {lang_suffix}{ext}
@@ -137,7 +141,7 @@ def move_tmp_to_final(
     """
     # Nummer pro Staffel ab 1 (Staffel-Index), Titel von der Webseite –
     # unabhängig davon, wie die aniworld-CLI die Datei im TMP benannt hat.
-    new_name = build_episode_filename(
+    new_name = filename or build_episode_filename(
         season, episode, title, language, tmp_file.suffix, film_naming_mode
     )
 

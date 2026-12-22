@@ -51,6 +51,7 @@ Basiert auf dem [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-
 - [Konfiguration](#konfiguration)
 - [Domains & Mirrors](#domains--mirrors)
 - [Mehrere Sprachen pro Serie](#mehrere-sprachen-pro-serie)
+- [Staffel-Zuordnung](#staffel-zuordnung)
 - [Automation](#automation)
 - [Datei-Struktur](#datei-struktur)
   - [Standard-Modus](#standard-modus)
@@ -547,6 +548,37 @@ Basiert auf dem [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-
   3. Dashboard → *Geplante Aufgaben* → **Merge All Versions** ausführen
      (oder als wiederkehrende Aufgabe einplanen, damit neue Downloads automatisch
      zusammengeführt werden)
+
+  ---
+
+## Staffel-Zuordnung
+
+  aniworld/serienstream teilen Staffeln manchmal anders auf als IMDb/Jellyfin. Beispiel
+  **Dragons**: auf serienstream ein Eintrag mit 8 Staffeln, in Jellyfin zwei Serien –
+  „Die Reiter von Berk“ (Staffel 1–2) und „Auf zu neuen Ufern“ (Staffel 3–8 der Seite =
+  Staffel 1–6). Datenbank-Tab → **🗂 Staffel-Zuordnung** legt pro Serie Regeln fest:
+
+  | Feld | Bedeutung |
+  |---|---|
+  | Quell-Staffel | Staffel auf der Seite (0 = Filme/Specials) |
+  | Folge von / bis | optionaler Bereich (leer = ganze Staffel), z. B. 52 Folgen → 1–26 und 27–52 |
+  | Art | **Serie** (Ordner im Serien-Pfad) oder **Film** (eigener Ordner im Film-Pfad) |
+  | Zielordner | z. B. `Dragons - Auf zu neuen Ufern (2015) [imdbid-tt4936532]`, leer = normaler Serienordner |
+  | Ziel-Staffel / Versatz | Zielfolge = Quellfolge − (Folge von) + 1 + Versatz |
+
+  - **Intern bleibt alles in der Nummerierung der Seite** (Stand S/E, Fehlende-DE-Liste,
+    Episoden-Tabelle, Quell-Tag in der Datei). Übersetzt wird nur beim Ablegen und Suchen der Dateien.
+  - Neue Folgen landen direkt im Zielordner unter der Zielnummer. Der Check findet Dateien am
+    Ziel **und** – solange dort keine andere Folge per Regel liegt – noch am alten Ort, lädt also
+    nichts doppelt, egal ob schon umsortiert wurde oder nicht.
+  - **Filme/Specials einzeln:** Regel mit Quell-Staffel 0, Film-Nummer und Art *Film* →
+    `<Film-Pfad>/<Ordner>/<Ordner>.mkv` (Sprach-Suffix wie gewohnt, z. B. `… [Sub].mkv`).
+    Den Ordnernamen im Jellyfin-Format angeben: `Name (Jahr) [imdbid-tt1234567]`.
+  - **Vorschau** zeigt je Folge Quelle → Ziel und ob die Datei schon am Ziel oder noch am alten
+    Ort liegt. **Dateien umziehen** verschiebt vorhandene Dateien (erst Probelauf, dann Bestätigung;
+    nichts wird überschrieben, leere alte Season-Ordner werden entfernt).
+  - API: `GET/PUT /anime/{id}/season-mapping`, `POST /anime/{id}/season-mapping/preview`,
+    `POST /anime/{id}/season-mapping/apply?dry_run=true|false`.
 
   ---
 

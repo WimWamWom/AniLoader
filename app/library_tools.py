@@ -11,8 +11,9 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
+from . import season_mapping as _sm
 from .config import get_download_path
 from .file_manager import (
     LANGUAGE_FILE_SUFFIX,
@@ -24,6 +25,103 @@ from .file_manager import (
 )
 from .logger import debug, log
 
+# ──────────────────────── Ordner einer Serie (inkl. Staffel-Zuordnung) ────────────────────────
+
+
+def _series_library_dirs(
+    cfg: dict,
+    url: str,
+    folder_name: Optional[str],
+    mapping: Optional[Iterable[Dict]] = None,
+) -> Tuple[List[Path], List[Path]]:
+    """
+    (Serienordner, eigene Filmordner) einer Serie – streng, ohne Raten.
+
+    Serienordner: exakter Ordnername bzw. gleiche imdbid (wie bisher), dazu die
+    Zielordner der Staffel-Zuordnung. Filmordner der Zuordnung nur exakt.
+    """
+    base_paths: list[Path] = []
+    for is_film in (False, True):
+        candidate = Path(get_download_path(cfg, url, is_film))
+        if candidate not in base_paths:
+            base_paths.append(candidate)
+
+    names: list[str] = [folder_name] if folder_name else []
+    film_names: list[str] = []
+    for rule in mapping or []:
+        target_folder = rule.get("target_folder")
+        if not target_folder:
+            continue
+        if rule.get("target_kind") == _sm.KIND_FILM:
+            film_names.append(target_folder)
+        elif target_folder not in names:
+            names.append(target_folder)
+
+    series_dirs: list[Path] = []
+    for base in base_paths:
+        for name in names:
+            for d in _resolve_series_dirs_strict(base, name):
+                if d not in series_dirs:
+                    series_dirs.append(d)
+
+    film_base = Path(get_download_path(cfg, url, True))
+    film_dirs: list[Path] = []
+    for name in film_names:
+        d = film_base / name
+        if d.is_dir() and d not in film_dirs and d not in series_dirs:
+            film_dirs.append(d)
+    return series_dirs, film_dirs
+
+
+def _episode_file_groups(
+    series_dirs: List[Path], film_dirs: List[Path], errors: List[str]
+) -> List[Tuple[Path, Dict]]:
+    """
+    Episodendateien gruppiert: [(Ordner, {Episodenschlüssel: [Dateien]})].
+
+    Season-/Filme-Ordner: nur Dateien mit Episodencode. Eigener Filmordner der
+    Staffel-Zuordnung: alle Videodateien gehören zu genau diesem einen Film.
+    """
+    groups_out: List[Tuple[Path, Dict]] = []
+    for series_dir in series_dirs:
+        try:
+            subdirs = [
+                d for d in series_dir.iterdir()
+                if d.is_dir() and (d.name.lower().startswith("season ") or d.name.lower() == "filme")
+            ]
+        except OSError as e:
+            errors.append(f"Ordner nicht lesbar ({series_dir}): {e}")
+            continue
+        for subdir in sorted(subdirs, key=lambda p: p.name.lower()):
+            try:
+                entries = sorted(subdir.iterdir(), key=lambda p: p.name.lower())
+            except OSError as e:
+                errors.append(f"Ordner nicht lesbar ({subdir}): {e}")
+                continue
+            groups: dict = {}
+            for f in entries:
+                if not f.is_file() or f.suffix.lower() not in VIDEO_EXTENSIONS:
+                    continue
+                # Ohne Episodencode im Namen wird die Datei nie angefasst
+                if not _RE_ANY_EPISODE_CODE.search(f.stem):
+                    continue
+                key = _episode_group_key(f.stem)
+                if key is None:
+                    continue
+                groups.setdefault(key, []).append(f)
+            groups_out.append((subdir, groups))
+
+    for film_dir in film_dirs:
+        try:
+            entries = sorted(film_dir.iterdir(), key=lambda p: p.name.lower())
+        except OSError as e:
+            errors.append(f"Ordner nicht lesbar ({film_dir}): {e}")
+            continue
+        files = [f for f in entries if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
+        groups_out.append((film_dir, {("mapped-film", film_dir.name): files} if files else {}))
+    return groups_out
+
+
 # ──────────────────────── Sprachgenaues Löschen ────────────────────────
 
 
@@ -33,6 +131,7 @@ def delete_language_files(
     folder_name: Optional[str],
     language: str,
     dry_run: bool = False,
+    mapping: Optional[Iterable[Dict]] = None,
 ) -> dict:
     """
     Löscht ausschließlich die Episodendateien EINER Sprache EINER Serie.
@@ -45,12 +144,14 @@ def delete_language_files(
            Ordnername oder identische imdbid (kein Titel-Fallback,
            kein Rückfall auf das Download-Basisverzeichnis).
         4. Nur Video-Dateien (.mkv/.mp4) in 'Season xx'-/'Filme'-Ordnern.
-        5. Der Dateiname muss einen Episoden-/Filmcode enthalten.
+        5. Der Dateiname muss einen Episoden-/Filmcode enthalten – Ausnahme:
+           eigene Filmordner der Staffel-Zuordnung (dort liegt genau ein Film).
         6. Die aus dem Dateinamen erkannte Sprache muss exakt der zu
            löschenden Sprache entsprechen.
 
     Args:
         dry_run: True → es wird nur ermittelt, was gelöscht würde.
+        mapping: Regeln der Staffel-Zuordnung – deren Zielordner zählen mit.
 
     Returns:
         {"language": str, "deleted": [str], "kept": int, "errors": [str]}
@@ -68,48 +169,17 @@ def delete_language_files(
         )
         return result
 
-    # Serien- und Film-Basispfad können bei separate-Storage unterschiedlich sein
-    base_paths: list[Path] = []
-    for is_film in (False, True):
-        candidate = Path(get_download_path(cfg, url, is_film))
-        if candidate not in base_paths:
-            base_paths.append(candidate)
+    series_dirs, film_dirs = _series_library_dirs(cfg, url, folder_name, mapping)
 
-    series_dirs: list[Path] = []
-    for base in base_paths:
-        for d in _resolve_series_dirs_strict(base, folder_name):
-            if d not in series_dirs:
-                series_dirs.append(d)
-
-    if not series_dirs:
+    if not series_dirs and not film_dirs:
         result["errors"].append(
             f"Kein Serien-Ordner '{folder_name}' gefunden – nichts zu löschen"
         )
         return result
 
-    for series_dir in series_dirs:
-        try:
-            subdirs = [
-                d for d in series_dir.iterdir()
-                if d.is_dir() and (d.name.lower().startswith("season ") or d.name.lower() == "filme")
-            ]
-        except OSError as e:
-            result["errors"].append(f"Ordner nicht lesbar ({series_dir}): {e}")
-            continue
-
-        for subdir in sorted(subdirs, key=lambda p: p.name.lower()):
-            try:
-                entries = sorted(subdir.iterdir(), key=lambda p: p.name.lower())
-            except OSError as e:
-                result["errors"].append(f"Ordner nicht lesbar ({subdir}): {e}")
-                continue
-
-            for f in entries:
-                if not f.is_file() or f.suffix.lower() not in VIDEO_EXTENSIONS:
-                    continue
-                # Ohne Episodencode im Namen wird die Datei nie angefasst
-                if not _RE_ANY_EPISODE_CODE.search(f.stem):
-                    continue
+    for _group_dir, groups in _episode_file_groups(series_dirs, film_dirs, result["errors"]):
+        for files in groups.values():
+            for f in files:
                 if detect_file_language(f) != language:
                     result["kept"] += 1
                     continue
@@ -142,6 +212,7 @@ def reduce_to_cascade(
     folder_name: Optional[str],
     cascade: list[str],
     dry_run: bool = False,
+    mapping: Optional[Iterable[Dict]] = None,
 ) -> dict:
     """
     Reduziert jede Episode auf die Sprachversion, die der Kaskade entspricht.
@@ -187,20 +258,9 @@ def reduce_to_cascade(
         )
         return result
 
-    # Serien- und Film-Basispfad können bei separate-Storage unterschiedlich sein
-    base_paths: list[Path] = []
-    for is_film in (False, True):
-        candidate = Path(get_download_path(cfg, url, is_film))
-        if candidate not in base_paths:
-            base_paths.append(candidate)
+    series_dirs, film_dirs = _series_library_dirs(cfg, url, folder_name, mapping)
 
-    series_dirs: list[Path] = []
-    for base in base_paths:
-        for d in _resolve_series_dirs_strict(base, folder_name):
-            if d not in series_dirs:
-                series_dirs.append(d)
-
-    if not series_dirs:
+    if not series_dirs and not film_dirs:
         result["errors"].append(
             f"Kein Serien-Ordner '{folder_name}' gefunden – nichts zu löschen"
         )
@@ -211,70 +271,45 @@ def reduce_to_cascade(
     per_language: dict = {}
     untouched = 0
 
-    for series_dir in series_dirs:
-        try:
-            subdirs = [
-                d for d in series_dir.iterdir()
-                if d.is_dir() and (d.name.lower().startswith("season ") or d.name.lower() == "filme")
-            ]
-        except OSError as e:
-            result["errors"].append(f"Ordner nicht lesbar ({series_dir}): {e}")
-            continue
+    # Alle Sprachversionen einer Episode sind je Ordner zusammengefasst
+    for subdir, groups in _episode_file_groups(series_dirs, film_dirs, result["errors"]):
+        for key in sorted(groups):
+            files = groups[key]
+            by_language: dict = {}
+            for f in files:
+                by_language.setdefault(detect_file_language(f), []).append(f)
 
-        for subdir in sorted(subdirs, key=lambda p: p.name.lower()):
-            try:
-                entries = sorted(subdir.iterdir(), key=lambda p: p.name.lower())
-            except OSError as e:
-                result["errors"].append(f"Ordner nicht lesbar ({subdir}): {e}")
+            present = [lang for lang in known if lang in by_language]
+            if not present:
+                # Regel 6: keine Kaskaden-Sprache vorhanden → nichts anfassen
+                result["kept"] += len(files)
+                untouched += 1
+                debug(
+                    f"[CASCADE] {subdir.name}/{key}: keine Sprache der Kaskade "
+                    f"vorhanden ({sorted(by_language)}) – bleibt unverändert"
+                )
                 continue
 
-            # Alle Sprachversionen einer Episode zusammenfassen
-            groups: dict = {}
-            for f in entries:
-                if not f.is_file() or f.suffix.lower() not in VIDEO_EXTENSIONS:
-                    continue
-                key = _episode_group_key(f.stem)
-                if key is None:
-                    continue
-                groups.setdefault(key, []).append(f)
+            keep = present[0]
+            for language, lang_files in by_language.items():
+                for f in lang_files:
+                    if language == keep:
+                        result["kept"] += 1
+                        continue
 
-            for key in sorted(groups):
-                files = groups[key]
-                by_language: dict = {}
-                for f in files:
-                    by_language.setdefault(detect_file_language(f), []).append(f)
+                    if dry_run:
+                        result["deleted"].append(str(f))
+                        per_language[language] = per_language.get(language, 0) + 1
+                        continue
 
-                present = [lang for lang in known if lang in by_language]
-                if not present:
-                    # Regel 6: keine Kaskaden-Sprache vorhanden → nichts anfassen
-                    result["kept"] += len(files)
-                    untouched += 1
-                    debug(
-                        f"[CASCADE] {subdir.name}/{key}: keine Sprache der Kaskade "
-                        f"vorhanden ({sorted(by_language)}) – bleibt unverändert"
-                    )
-                    continue
-
-                keep = present[0]
-                for language, lang_files in by_language.items():
-                    for f in lang_files:
-                        if language == keep:
-                            result["kept"] += 1
-                            continue
-
-                        if dry_run:
-                            result["deleted"].append(str(f))
-                            per_language[language] = per_language.get(language, 0) + 1
-                            continue
-
-                        try:
-                            f.unlink()
-                            result["deleted"].append(str(f))
-                            per_language[language] = per_language.get(language, 0) + 1
-                            debug(f"[CASCADE] Gelöscht [{language}], behalte [{keep}]: {f}")
-                        except Exception as e:
-                            result["errors"].append(f"{f}: {e}")
-                            log(f"[CASCADE-ERROR] {f}: {e}")
+                    try:
+                        f.unlink()
+                        result["deleted"].append(str(f))
+                        per_language[language] = per_language.get(language, 0) + 1
+                        debug(f"[CASCADE] Gelöscht [{language}], behalte [{keep}]: {f}")
+                    except Exception as e:
+                        result["errors"].append(f"{f}: {e}")
+                        log(f"[CASCADE-ERROR] {f}: {e}")
 
     # Der Dry-Run ist reine UI-Vorschau und laeuft bei jedem Klick – er schweigt.
     if not dry_run:

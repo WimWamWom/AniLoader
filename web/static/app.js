@@ -1215,6 +1215,7 @@ function renderDatabase(entries) {
          <button class="db-btn db-btn-hard-del" onclick="hardDeleteAnime(${e.id})" title="Endgültig aus der Datenbank löschen">&#128465; Endgültig löschen</button>`
       : `<button class="db-btn" onclick="downloadSeries(${e.id})" title="Diese Serie jetzt laden (oder einreihen)">&#9654; Laden</button>
          <button class="db-btn" onclick="openEpisodesModal(${e.id})" title="Folgen-Übersicht">&#128202; Folgen</button>
+         <button class="db-btn" onclick="openMappingModal(${e.id})" title="Staffeln anders ablegen als auf der Seite (z. B. für Jellyfin/IMDb)">&#128450; Staffel-Zuordnung</button>
          <button class="db-btn db-btn-del" onclick="deleteAnime(${e.id})" title="Als gelöscht markieren (kann wiederhergestellt werden)">&#10005; Löschen</button>`;
 
     return `<tr class="${isDeleted ? 'db-row-deleted' : ''}">
@@ -1495,6 +1496,282 @@ async function saveLanguages() {
     showMsg('#lang-modal-msg', 'Speichern fehlgeschlagen', 'danger');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
+  }
+}
+
+// ──────────────────────── Staffel-Zuordnung pro Serie ────────────────────────
+// Intern bleibt alles in der Nummerierung der Seite; die Regeln bestimmen nur,
+// wo die Dateien auf der Platte liegen (anderer Ordner, Staffel, Versatz, Filmordner).
+
+let mapModalId = null;
+let mapRules = [];
+let mapDirty = false;
+let mapFolders = { series: [], films: [] };
+
+const MAP_STATUS_LABEL = {
+  target: '✓ am Ziel',
+  old: '↪ noch am alten Ort',
+  missing: '– fehlt',
+  unchanged: 'unverändert',
+};
+
+function mapEmptyRule() {
+  return { src_season: '', src_ep_from: '', src_ep_to: '', target_kind: 'series',
+           target_folder: '', target_season: '', ep_offset: 0 };
+}
+
+async function openMappingModal(id) {
+  mapModalId = id;
+  const modal = $('#mapping-modal');
+  if (!modal) return;
+  if (modal.parentElement !== document.body) document.body.appendChild(modal);
+
+  $('#map-modal-title').textContent = dbTitlesById[id] || `#${id}`;
+  $('#map-rules').innerHTML = '<div class="series-loading">Lade …</div>';
+  $('#map-preview').style.display = 'none';
+  $('#map-preview').innerHTML = '';
+  $('#map-modal-msg').style.display = 'none';
+  $('#map-errors').innerHTML = '';
+  modal.style.display = 'flex';
+
+  try {
+    const res = await api(`/anime/${id}/season-mapping`);
+    if (res.status === 'error') throw new Error(res.message);
+    mapFolders = res.folders || { series: [], films: [] };
+    mapRules = (res.rules || []).map(r => ({
+      src_season: r.src_season ?? '', src_ep_from: r.src_ep_from ?? '', src_ep_to: r.src_ep_to ?? '',
+      target_kind: r.target_kind || 'series', target_folder: r.target_folder || '',
+      target_season: r.target_season ?? '', ep_offset: r.ep_offset ?? 0,
+    }));
+    $('#map-folder-info').textContent = res.folder_name
+      ? `Serienordner: ${res.folder_name}`
+      : 'Serienordner noch unbekannt (wird beim ersten Download erkannt)';
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    $('#map-folders-series').innerHTML = /* nosemgrep */ mapFolders.series.map(f => `<option value="${esc(f)}"></option>`).join('');
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    $('#map-folders-films').innerHTML = /* nosemgrep */ mapFolders.films.map(f => `<option value="${esc(f)}"></option>`).join('');
+  } catch (e) {
+    mapRules = [];
+    showMsg('#map-modal-msg', 'Zuordnung konnte nicht geladen werden', 'danger');
+  }
+  mapDirty = false;
+  renderMappingRules();
+}
+
+function closeMappingModal() {
+  if (mapDirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return;
+  const modal = $('#mapping-modal');
+  if (modal) modal.style.display = 'none';
+  mapModalId = null;
+  mapRules = [];
+  mapDirty = false;
+}
+
+function renderMappingRules() {
+  const box = $('#map-rules');
+  if (!box) return;
+  if (!mapRules.length) {
+    box.innerHTML = '<div class="map-empty">Keine Regeln – alle Staffeln werden wie auf der Seite abgelegt.</div>';
+    return;
+  }
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  box.innerHTML = /* nosemgrep */ mapRules.map((r, i) => {
+    const film = r.target_kind === 'film';
+    return `
+    <div class="map-rule ${film ? 'map-rule-film' : ''}">
+      <div class="map-rule-head">
+        <span class="map-rule-nr">Regel ${i + 1}</span>
+        <button class="db-btn db-btn-del" onclick="removeMappingRule(${i})" title="Regel entfernen">✕</button>
+      </div>
+      <div class="map-grid">
+        <label class="map-field"><span>Quell-Staffel</span>
+          <input type="number" min="0" value="${esc(r.src_season)}" placeholder="z. B. 3"
+                 oninput="setMappingField(${i}, 'src_season', this.value)"></label>
+        <label class="map-field"><span>${film ? 'Film/Special Nr.' : 'Folge von'}</span>
+          <input type="number" min="1" value="${esc(r.src_ep_from)}" placeholder="${film ? 'z. B. 2' : 'alle'}"
+                 oninput="setMappingField(${i}, 'src_ep_from', this.value)"></label>
+        ${film ? '' : `<label class="map-field"><span>Folge bis</span>
+          <input type="number" min="1" value="${esc(r.src_ep_to)}" placeholder="Ende"
+                 oninput="setMappingField(${i}, 'src_ep_to', this.value)"></label>`}
+        <label class="map-field"><span>Art</span>
+          <select onchange="setMappingField(${i}, 'target_kind', this.value, true)">
+            <option value="series" ${film ? '' : 'selected'}>Serie</option>
+            <option value="film" ${film ? 'selected' : ''}>Film</option>
+          </select></label>
+        <label class="map-field map-field-wide"><span>${film ? 'Filmordner (im Film-Pfad)' : 'Zielordner (leer = Serienordner)'}</span>
+          <input type="text" value="${esc(r.target_folder)}" list="${film ? 'map-folders-films' : 'map-folders-series'}"
+                 placeholder="${film ? 'Name (Jahr) [imdbid-tt1234567]' : 'Serienordner der Serie'}"
+                 oninput="setMappingField(${i}, 'target_folder', this.value)"></label>
+        ${film ? '' : `<label class="map-field"><span>Ziel-Staffel</span>
+          <input type="number" min="1" value="${esc(r.target_season)}" placeholder="z. B. 1"
+                 oninput="setMappingField(${i}, 'target_season', this.value)"></label>
+        <label class="map-field"><span>Versatz</span>
+          <input type="number" min="0" value="${esc(r.ep_offset)}"
+                 title="Zielfolge = Quellfolge − (Folge von) + 1 + Versatz"
+                 oninput="setMappingField(${i}, 'ep_offset', this.value)"></label>`}
+      </div>
+      <div class="map-rule-desc">${esc(describeMappingRule(r))}</div>
+    </div>`;
+  }).join('');
+}
+
+function describeMappingRule(r) {
+  if (r.src_season === '' || r.src_season === null) return 'Quell-Staffel fehlt';
+  const from = r.src_ep_from === '' ? 1 : Number(r.src_ep_from);
+  const src = r.target_kind === 'film'
+    ? `Seite: ${Number(r.src_season) === 0 ? 'Film' : 'Staffel ' + r.src_season + ' Folge'} ${r.src_ep_from || '?'}`
+    : `Seite: Staffel ${r.src_season}` + (r.src_ep_from !== '' || r.src_ep_to !== ''
+        ? `, Folge ${from}–${r.src_ep_to === '' ? 'Ende' : r.src_ep_to}` : '');
+  if (r.target_kind === 'film') return `${src} → Film-Pfad / ${r.target_folder || '?'} / ${r.target_folder || '?'}.mkv`;
+  const offset = Number(r.ep_offset || 0);
+  const firstTarget = 1 + offset;
+  const tSeason = String(r.target_season || '?').padStart(2, '0');
+  return `${src} → ${r.target_folder || 'Serienordner'} / Season ${tSeason} ab Folge ${firstTarget}`;
+}
+
+function setMappingField(i, field, value, rerender = false) {
+  if (!mapRules[i]) return;
+  mapRules[i][field] = value;
+  mapDirty = true;
+  if (rerender) {
+    renderMappingRules();
+  } else {
+    const desc = $$('#map-rules .map-rule-desc')[i];
+    if (desc) desc.textContent = describeMappingRule(mapRules[i]);
+  }
+}
+
+function addMappingRule() {
+  const last = mapRules[mapRules.length - 1];
+  const rule = mapEmptyRule();
+  if (last && last.target_kind === 'series' && last.src_season !== '') {
+    // Praktisch für Fälle wie Dragons: nächste Staffel → nächste Zielstaffel im selben Ordner
+    rule.src_season = Number(last.src_season) + 1;
+    rule.target_folder = last.target_folder;
+    if (last.target_season !== '') rule.target_season = Number(last.target_season) + 1;
+  }
+  mapRules.push(rule);
+  mapDirty = true;
+  renderMappingRules();
+}
+
+function removeMappingRule(i) {
+  mapRules.splice(i, 1);
+  mapDirty = true;
+  renderMappingRules();
+}
+
+function mappingPayload() {
+  const num = v => (v === '' || v === null || v === undefined ? null : Number(v));
+  return mapRules.map(r => ({
+    src_season: num(r.src_season),
+    src_ep_from: num(r.src_ep_from),
+    src_ep_to: r.target_kind === 'film' ? num(r.src_ep_from) : num(r.src_ep_to),
+    target_kind: r.target_kind,
+    target_folder: (r.target_folder || '').trim() || null,
+    target_season: r.target_kind === 'film' ? null : num(r.target_season),
+    ep_offset: r.target_kind === 'film' ? 0 : (num(r.ep_offset) || 0),
+  }));
+}
+
+function showMappingErrors(res) {
+  const box = $('#map-errors');
+  const errs = res.errors || (res.message ? [res.message] : []);
+  // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+  box.innerHTML = /* nosemgrep */ errs.map(e => `<div class="lang-preview-error">⚠ ${esc(e)}</div>`).join('');
+}
+
+async function previewMapping() {
+  if (mapModalId === null) return;
+  const box = $('#map-preview');
+  $('#map-errors').innerHTML = '';
+  box.style.display = '';
+  box.innerHTML = '<div class="lang-preview-loading">Prüfe Dateien …</div>';
+  try {
+    const res = await api(`/anime/${mapModalId}/season-mapping/preview`, {
+      method: 'POST', body: JSON.stringify({ rules: mappingPayload() }),
+    });
+    if (res.status === 'error') { box.style.display = 'none'; showMappingErrors(res); return; }
+    const rows = (res.rows || []).filter(r => r.mapped || r.conflict);
+    const s = res.summary || {};
+    const head = `<div class="map-summary">${s.mapped || 0} zugeordnete Folge(n): ${s.target || 0} am Ziel,
+      ${s.old || 0} noch am alten Ort, ${s.missing || 0} fehlen · ${s.unchanged || 0} ohne Regel
+      ${s.conflicts ? `<span class="map-conflict">· ${s.conflicts} Konflikt(e)</span>` : ''}</div>`;
+    if (!rows.length) {
+      // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+      box.innerHTML = /* nosemgrep */ head + '<div class="lang-preview-empty">Keine bekannten Folgen betroffen. '
+        + 'Bekannt sind Folgen aus dem Download-Protokoll und vorhandene Dateien.</div>';
+      return;
+    }
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    box.innerHTML = /* nosemgrep */ head + `<div class="map-preview-list">${rows.map(r => `
+      <div class="map-preview-row map-st-${esc(r.status)}">
+        <span class="map-src">${esc(r.source)}</span>
+        <span class="map-arrow">→</span>
+        <span class="map-dst" title="${esc(r.target_dir)}">${esc(r.target_label)}</span>
+        <span class="map-st">${esc(MAP_STATUS_LABEL[r.status] || r.status)}</span>
+        ${r.conflict ? `<span class="map-conflict">⚠ ${esc(r.conflict)}</span>` : ''}
+      </div>`).join('')}</div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="lang-preview-error">⚠ Vorschau fehlgeschlagen</div>';
+  }
+}
+
+async function saveMapping() {
+  if (mapModalId === null) return;
+  const btn = $('#map-save-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Speichere …'; }
+  $('#map-errors').innerHTML = '';
+  try {
+    const res = await api(`/anime/${mapModalId}/season-mapping`, {
+      method: 'PUT', body: JSON.stringify({ rules: mappingPayload() }),
+    });
+    if (res.status === 'error') { showMappingErrors(res); return false; }
+    mapDirty = false;
+    showMsg('#map-modal-msg', `${(res.rules || []).length} Regel(n) gespeichert`, 'success');
+    return true;
+  } catch (e) {
+    showMsg('#map-modal-msg', 'Speichern fehlgeschlagen', 'danger');
+    return false;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
+  }
+}
+
+async function applyMapping() {
+  if (mapModalId === null) return;
+  if (mapDirty) {
+    if (!confirm('Die Regeln sind noch nicht gespeichert. Jetzt speichern und dann umziehen?')) return;
+    if (!(await saveMapping())) return;
+  }
+  const box = $('#map-preview');
+  box.style.display = '';
+  box.innerHTML = '<div class="lang-preview-loading">Probelauf …</div>';
+  try {
+    const dry = await api(`/anime/${mapModalId}/season-mapping/apply?dry_run=true`, { method: 'POST' });
+    if (dry.status === 'error') { box.style.display = 'none'; showMappingErrors(dry); return; }
+    const moves = dry.moved || [];
+    const skipped = dry.skipped || [];
+    const name = p => p.split(/[\\/]/).slice(-2).join('/');
+    // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
+    box.innerHTML = /* nosemgrep */ `<div class="map-summary">Probelauf: ${moves.length} Datei(en) würden verschoben,
+        ${skipped.length} übersprungen (am Ziel schon vorhanden).</div>
+      <div class="map-preview-list">${moves.map(m => `<div class="map-preview-row">
+        <span class="map-src" title="${esc(m.from)}">${esc(name(m.from))}</span><span class="map-arrow">→</span>
+        <span class="map-dst" title="${esc(m.to)}">${esc(name(m.to))}</span></div>`).join('')}</div>`;
+    if (!moves.length) return;
+    if (!confirm(`${moves.length} Datei(en) jetzt an das Ziel verschieben?\n\nVorhandene Zieldateien werden nie überschrieben, leere alte Season-Ordner werden entfernt.`)) return;
+
+    const res = await api(`/anime/${mapModalId}/season-mapping/apply?dry_run=false`, { method: 'POST' });
+    if (res.status === 'error') { showMappingErrors(res); return; }
+    const parts = [`${(res.moved || []).length} Datei(en) umgezogen`];
+    if (res.skipped?.length) parts.push(`${res.skipped.length} übersprungen`);
+    if (res.errors?.length) parts.push(`${res.errors.length} Fehler (siehe Logs)`);
+    showMsg('#map-modal-msg', parts.join(' · '), res.errors?.length ? 'danger' : 'success');
+    showMappingErrors({ errors: res.errors || [] });
+    await previewMapping();
+  } catch (e) {
+    box.innerHTML = '<div class="lang-preview-error">⚠ Umzug fehlgeschlagen</div>';
   }
 }
 

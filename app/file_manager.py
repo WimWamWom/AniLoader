@@ -11,8 +11,9 @@ import re
 import shutil
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, NamedTuple, Optional
 
+from . import season_mapping as _sm
 from .config import get_download_path
 from .logger import debug, log
 # ffprobe-Funktionen liegen in media_probe.py – hier re-exportiert, damit
@@ -466,6 +467,78 @@ def ensure_aniloader_txt(data_folder: str) -> None:
             log(f"[INIT-ERROR] Konnte AniLoader.txt nicht erstellen: {e}")
 
 
+# ──────────────────────── Staffel-Zuordnung (Grenze zum Dateisystem) ────────────────────────
+
+
+class EpisodeTarget(NamedTuple):
+    """Wohin eine Folge (Nummerierung der Seite) auf der Platte gehört."""
+
+    base_path: Path               # Serien- bzw. Film-Basispfad
+    folder_name: Optional[str]    # Serienordner bzw. Filmordner
+    season: int                   # Zielstaffel (0 = Film im Serienordner)
+    episode: int                  # Zielfolge
+    kind: str                     # 'default' (keine Regel) | 'series' | 'film'
+    rule: Optional[dict]
+
+
+def map_episode(
+    cfg: dict,
+    url: str,
+    folder_name: Optional[str],
+    season: int,
+    episode: int,
+    mapping: Optional[Iterable[Dict]] = None,
+) -> EpisodeTarget:
+    """
+    Übersetzt eine Folge der Seite in ihren Ablageort (siehe app/season_mapping.py).
+
+    Ohne passende Regel: exakt das bisherige Verhalten (Serienordner aus der
+    DB, gleiche Staffel/Folge, Filme im Film-Basispfad).
+    """
+    rule = _sm.find_rule(mapping, season, episode)
+    if rule is None:
+        return EpisodeTarget(Path(get_download_path(cfg, url, season == 0)), folder_name,
+                             int(season), int(episode), "default", None)
+    if rule.get("target_kind") == _sm.KIND_FILM:
+        return EpisodeTarget(Path(get_download_path(cfg, url, True)), rule.get("target_folder"),
+                             0, int(episode), "film", rule)
+    return EpisodeTarget(Path(get_download_path(cfg, url, False)),
+                         rule.get("target_folder") or folder_name,
+                         int(rule["target_season"]), _sm.target_episode(rule, episode), "series", rule)
+
+
+def target_directory(cfg: dict, target: EpisodeTarget) -> Path:
+    """Ordner, in dem die Datei einer (übersetzten) Folge liegt."""
+    from .config import get_film_naming_mode
+
+    if target.kind == "film":
+        return target.base_path / str(target.folder_name)
+    series_dir = target.base_path / target.folder_name if target.folder_name else target.base_path
+    if target.season == 0:
+        return series_dir / ("Season 00" if get_film_naming_mode(cfg) == "jellyfin" else "Filme")
+    return series_dir / f"Season {target.season:02d}"
+
+
+def build_target_filename(
+    target: EpisodeTarget,
+    title: str,
+    language: str,
+    ext: str,
+    film_naming_mode: str = "local",
+) -> str:
+    """
+    Dateiname am Ziel.
+
+    Eigener Filmordner (Jellyfin-Film): '<Ordnername> <Sprach-Suffix><ext>',
+    z. B. 'Dragons - Titel (2010) [imdbid-tt1234567] [Sub].mkv'.
+    Sonst wie bisher '<Code> - <Titel> <Sprach-Suffix><ext>' mit Zielnummer.
+    """
+    if target.kind == "film":
+        suffix = get_language_suffix(language)
+        return f"{target.folder_name}{' ' + suffix if suffix else ''}{ext}"
+    return build_episode_filename(target.season, target.episode, title, language, ext, film_naming_mode)
+
+
 # ──────────────────────── Pfad-Hilfsfunktionen ────────────────────────
 
 
@@ -475,6 +548,8 @@ def get_storage_path(
     folder_name: Optional[str] = None,
     season: int = 1,
     is_film: bool = False,
+    episode: Optional[int] = None,
+    mapping: Optional[Iterable[Dict]] = None,
 ) -> Path:
     """
     Bestimmt den vollständigen Speicherpfad für eine Episode.
@@ -485,7 +560,14 @@ def get_storage_path(
         {base_path}/{folder_name}/Season 00/
     Staffeln:
         {base_path}/{folder_name}/Season {ss}/
+
+    Mit Staffel-Zuordnung (mapping + episode): Zielordner laut Regel.
     """
+    if mapping and episode is not None:
+        target = map_episode(cfg, url, folder_name, 0 if is_film else season, episode, mapping)
+        if target.kind != "default":
+            return target_directory(cfg, target)
+
     from .config import get_film_naming_mode
     base_path = get_download_path(cfg, url, is_film)
 
@@ -514,9 +596,17 @@ def find_episode_files(
     min_size_bytes: int = 1_000_000,
     episode_url: Optional[str] = None,
     season_episodes: Optional[Iterable[Dict]] = None,
+    mapping: Optional[Iterable[Dict]] = None,
+    search_old_location: bool = True,
 ) -> list[Path]:
     """
     Listet alle vorhandenen Dateien einer Episode – optional nur einer Sprache.
+
+    Staffel-Zuordnung (mapping): Gilt eine Regel, wird zuerst am Ziel gesucht
+    (Zielordner/Zielstaffel/Zielnummer bzw. eigener Filmordner), danach – solange
+    dort keine andere Folge per Regel liegt – am bisherigen Ort. So wird nichts
+    neu geladen, egal ob die Dateien schon umgezogen sind oder nicht.
+    season/episode/episode_url bleiben dabei immer in der Nummerierung der Seite.
 
     Suchstrategie (wie episode_already_downloaded):
         1. folder_name aus DB bekannt → suche in exaktem Unterordner (+ gleiche imdbid)
@@ -535,12 +625,116 @@ def find_episode_files(
                   (Zuordnung über das Suffix im Dateinamen).
         episode_url: URL der Folge (liefert den Staffel-Index).
         season_episodes: Episodenliste der Staffel (scraper.get_episodes_for_season).
+        mapping: Regeln der Staffel-Zuordnung (season_mapping.get_rules).
+        search_old_location: False → nur am Ziel der Regel suchen (Vorschau).
     """
-    base_path = Path(get_download_path(cfg, url, season == 0))
     numbering = SeasonNumbering(season_episodes) if season_episodes else None
     entry = numbering.entry_for(episode_url) if (numbering and episode_url) else None
     if entry is None:
         numbering = None
+
+    matches: list[Path] = []
+    target = map_episode(cfg, url, folder_name, season, episode, mapping)
+    if target.kind != "default":
+        matches = _find_mapped_files(
+            cfg, target, episode, title_hint, language, min_size_bytes, episode_url, numbering,
+        )
+        if not search_old_location or not _sm.old_location_is_free(mapping, folder_name, season, episode):
+            return matches
+
+    for f in _find_default_files(
+        cfg, url, folder_name, season, episode, title_hint, language,
+        min_size_bytes, episode_url, numbering, entry,
+    ):
+        if f not in matches:
+            matches.append(f)
+    return matches
+
+
+def _video_candidates(search_dir: Path):
+    """Videodateien eines Ordners, sortiert (Lesefehler werden geloggt)."""
+    if not search_dir.is_dir():
+        return []
+    try:
+        entries = sorted(search_dir.iterdir(), key=lambda p: p.name.lower())
+    except OSError as e:
+        log(f"[WARN] Ordner konnte nicht gelesen werden ({search_dir}): {e}")
+        return []
+    return [f for f in entries if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
+
+
+def _big_enough(f: Path, min_size_bytes: int) -> bool:
+    try:
+        return f.stat().st_size >= min_size_bytes
+    except OSError:
+        return False
+
+
+def _find_mapped_files(
+    cfg: dict,
+    target: EpisodeTarget,
+    episode: int,
+    title_hint: Optional[str],
+    language: Optional[str],
+    min_size_bytes: int,
+    episode_url: Optional[str],
+    numbering: Optional["SeasonNumbering"],
+) -> list[Path]:
+    """Dateien einer Folge am Ziel ihrer Staffel-Zuordnung."""
+    matches: list[Path] = []
+    if target.kind == "film":
+        # Eigener Filmordner enthält genau diesen Film – jede Videodatei zählt,
+        # solange ihr Quell-Tag (falls vorhanden) nicht auf eine andere Folge zeigt.
+        if not target.folder_name:
+            return matches
+        for f in _video_candidates(target.base_path / target.folder_name):
+            if not _big_enough(f, min_size_bytes):
+                continue
+            if not _file_belongs_to_episode(f, episode, episode_url, None, number=episode):
+                continue
+            if language is not None and detect_file_language(f) != language:
+                continue
+            matches.append(f)
+        return matches
+
+    codes = _episode_code_candidates(target.season, target.episode)
+    series_dirs = _resolve_series_dirs(
+        target.base_path, folder_name=target.folder_name,
+        title_hint=None if target.folder_name else title_hint,
+    )
+    subdirs = _episode_subdirs(target.season)
+    for search_dir in (d / sub for d in series_dirs for sub in subdirs):
+        for f in _video_candidates(search_dir):
+            if not _name_matches_episode(f.stem, codes):
+                continue
+            # Datei trägt die Zielnummer – der Abgleich mit Quell-Tag/Staffelliste
+            # läuft mit der Quellnummer und der ORIGINAL-URL der Seite.
+            if not _file_belongs_to_episode(f, episode, episode_url, numbering, number=episode):
+                continue
+            if not _big_enough(f, min_size_bytes):
+                continue
+            if language is not None and detect_file_language(f) != language:
+                continue
+            if f not in matches:
+                matches.append(f)
+    return matches
+
+
+def _find_default_files(
+    cfg: dict,
+    url: str,
+    folder_name: Optional[str],
+    season: int,
+    episode: int,
+    title_hint: Optional[str],
+    language: Optional[str],
+    min_size_bytes: int,
+    episode_url: Optional[str],
+    numbering: Optional["SeasonNumbering"],
+    entry: Optional[Dict],
+) -> list[Path]:
+    """Bisherige Suche: Serienordner/Season ss/SssEeee (bzw. Filme/Season 00)."""
+    base_path = Path(get_download_path(cfg, url, season == 0))
     numbers = episode_file_numbers(
         episode, episode_url, entry.get("episode_abs") if entry else None
     )
@@ -590,10 +784,11 @@ def episode_already_downloaded(
     language: Optional[str] = None,
     episode_url: Optional[str] = None,
     season_episodes: Optional[Iterable[Dict]] = None,
+    mapping: Optional[Iterable[Dict]] = None,
 ) -> Optional[Path]:
     """
     Prüft ob eine Episode bereits heruntergeladen wurde – unter neuer UND alter
-    Nummer (siehe find_episode_files).
+    Nummer und ggf. am Ziel der Staffel-Zuordnung (siehe find_episode_files).
 
     Args:
         language: Wenn gesetzt, gilt die Episode nur dann als vorhanden, wenn
@@ -605,7 +800,7 @@ def episode_already_downloaded(
     matches = find_episode_files(
         cfg, url, folder_name, season, episode,
         title_hint=title_hint, language=language,
-        episode_url=episode_url, season_episodes=season_episodes,
+        episode_url=episode_url, season_episodes=season_episodes, mapping=mapping,
     )
     return matches[0] if matches else None
 
@@ -615,11 +810,19 @@ def _file_belongs_to_episode(
     episode: int,
     episode_url: Optional[str],
     numbering: Optional["SeasonNumbering"],
+    number: Optional[int] = None,
 ) -> bool:
-    """Gehört eine Datei, deren Code auf die Folge passt, wirklich zu ihr?"""
+    """
+    Gehört eine Datei, deren Code auf die Folge passt, wirklich zu ihr?
+
+    number: Nummer der Datei in der Zählung der Seite. Standard: aus dem
+    Dateinamen. Bei Staffel-Zuordnung trägt die Datei die Zielnummer – dann
+    übergibt der Aufrufer die zurückgerechnete Quellnummer.
+    """
     if not episode_url:
         return True  # nur eine Nummer bekannt → bisheriges Verhalten
-    number = _file_episode_number(path.stem)
+    if number is None:
+        number = _file_episode_number(path.stem)
     if number is None:
         return True
     if numbering is not None:
@@ -788,52 +991,75 @@ def count_episodes_on_disk(
     cfg: dict,
     url: str,
     folder_name: Optional[str],
+    mapping: Optional[Iterable[Dict]] = None,
 ) -> dict:
     """
     Zählt die heruntergeladenen Episoden/Staffeln/Filme auf der Festplatte.
 
+    Mit Staffel-Zuordnung werden auch die Zielordner der Regeln gezählt
+    (Staffeln je Ordner getrennt, eigene Filmordner als Filme).
+
     Returns:
         {"seasons": 2, "episodes": 24, "films": 1, "total_size_mb": 1234.5}
     """
-    base_path = get_download_path(cfg, url)
-
-    if not folder_name:
-        return {"seasons": 0, "episodes": 0, "films": 0, "total_size_mb": 0}
-
-    series_dir = Path(base_path) / folder_name
-    if not series_dir.exists():
-        return {"seasons": 0, "episodes": 0, "films": 0, "total_size_mb": 0}
+    base_path = Path(get_download_path(cfg, url))
+    series_dirs: list[Path] = []
+    film_dirs: list[Path] = []
+    if folder_name:
+        series_dirs.append(base_path / folder_name)
+    for rule in mapping or []:
+        target_folder = rule.get("target_folder")
+        if not target_folder:
+            continue
+        if rule.get("target_kind") == _sm.KIND_FILM:
+            candidate = Path(get_download_path(cfg, url, True)) / target_folder
+            if candidate not in film_dirs:
+                film_dirs.append(candidate)
+        elif base_path / target_folder not in series_dirs:
+            series_dirs.append(base_path / target_folder)
 
     seasons = set()
     episodes = 0
     films = 0
     total_size = 0
 
-    for f in series_dir.rglob("*"):
-        if not f.is_file():
-            continue
-        if f.suffix not in (".mkv", ".mp4"):
-            continue
-        if f.stat().st_size < 1_000_000:
-            continue
+    def _video_files(root: Path, recursive: bool):
+        if not root.is_dir():
+            return
+        for f in (root.rglob("*") if recursive else root.iterdir()):
+            try:
+                if f.is_file() and f.suffix in (".mkv", ".mp4") and f.stat().st_size >= 1_000_000:
+                    yield f
+            except OSError:
+                continue
 
-        total_size += f.stat().st_size
+    for series_dir in series_dirs:
+        for f in _video_files(series_dir, recursive=True):
+            total_size += f.stat().st_size
 
-        # Staffel/Episode aus Dateinamen extrahieren
-        # Matcht: S01E001 (Staffeln, 3-stellig), S00E001 (CLI-Film), S00E01 (Jellyfin-Film, 2-stellig)
-        m = re.search(r"S(\d{2})E(\d{2,3})", f.name)
-        if m:
-            s_num = int(m.group(1))
-            if s_num == 0:
-                films += 1
-            else:
-                seasons.add(s_num)
-                episodes += 1
-        else:
-            # Lokal-Format: Film01, Film02 …
-            m = re.search(r"Film(\d{2})", f.name)
+            # Staffel/Episode aus Dateinamen extrahieren
+            # Matcht: S01E001 (Staffeln, 3-stellig), S00E001 (CLI-Film), S00E01 (Jellyfin-Film, 2-stellig)
+            m = re.search(r"S(\d{2})E(\d{2,3})", f.name)
             if m:
-                films += 1
+                s_num = int(m.group(1))
+                if s_num == 0:
+                    films += 1
+                else:
+                    seasons.add((series_dir.name, s_num))
+                    episodes += 1
+            else:
+                # Lokal-Format: Film01, Film02 …
+                m = re.search(r"Film(\d{2})", f.name)
+                if m:
+                    films += 1
+
+    for film_dir in film_dirs:
+        langs_seen = False
+        for f in _video_files(film_dir, recursive=False):
+            total_size += f.stat().st_size
+            langs_seen = True
+        if langs_seen:
+            films += 1  # ein Filmordner = ein Film, egal wie viele Sprachversionen
 
     return {
         "seasons": len(seasons),

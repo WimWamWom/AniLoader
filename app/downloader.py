@@ -34,12 +34,15 @@ from .config import (
     sort_languages_by_priority,
 )
 from .file_manager import (
+    build_target_filename,
     detect_file_language,
     episode_already_downloaded,
     find_downloaded_file,
     get_free_space_gb,
     get_storage_path,
+    map_episode,
 )
+from .season_mapping import describe_rule, rules_for
 from .media_probe import (
     duration_problem,
     move_source_url_out_of_comment,
@@ -211,12 +214,15 @@ def _resolve_target_dir(
     tmp_path: Path,
     season: int,
     is_film: bool,
+    episode: Optional[int] = None,
+    mapping: Optional[List[Dict]] = None,
 ):
     """
     Bestimmt den finalen Zielordner für eine aus TMP kommende Datei.
 
     Der Serien-Ordnername wird aus dem TMP-Pfad abgeleitet (zuverlässig, kein
-    Raten) und beim ersten Download in der DB gespeichert.
+    Raten) und beim ersten Download in der DB gespeichert. Mit Staffel-Zuordnung
+    (mapping + episode) gilt der Zielordner der passenden Regel.
     """
     try:
         rel = found.relative_to(tmp_path)
@@ -241,6 +247,8 @@ def _resolve_target_dir(
         folder_name=final_folder,
         season=season,
         is_film=is_film,
+        episode=episode,
+        mapping=mapping,
     )
 
 
@@ -339,6 +347,9 @@ def _download_episode(
     timeout = cfg.get("download", {}).get("timeout_seconds", 900)
     output_path = get_download_path(cfg, anime["url"], is_film)
     min_duration = min_duration_seconds_for(cfg, anime["url"], is_film)
+    # Staffel-Zuordnung: intern bleibt alles in der Nummerierung der Seite,
+    # übersetzt wird nur beim Suchen/Ablegen der Datei.
+    mapping = rules_for(data_folder, anime)
 
     def _rec(ep_status: str, lang: Optional[str] = None, **kw) -> None:
         # Episoden-Tabelle (app/episodes.py) – Fehler dort brechen nichts ab
@@ -375,6 +386,7 @@ def _download_episode(
                     cfg, anime["url"], anime.get("folder_name"), season, episode_num,
                     title_hint=anime.get("title"), language=lang,
                     episode_url=episode_url, season_episodes=season_episodes,
+                    mapping=mapping,
                 )
                 if present_file:
                     present_languages.append(lang)
@@ -393,6 +405,7 @@ def _download_episode(
                 cfg, anime["url"], anime.get("folder_name"), season, episode_num,
                 title_hint=anime.get("title"),
                 episode_url=episode_url, season_episodes=season_episodes,
+                mapping=mapping,
             )
             if existing:
                 log(f"[SKIP] Bereits vorhanden: {ep_label} ({existing.name})")
@@ -510,7 +523,11 @@ def _download_episode(
         # (bleibt für die Zuordnung Datei → Folge lesbar). Fehler sind unkritisch.
         move_source_url_out_of_comment(found)
 
-        target_dir = _resolve_target_dir(cfg, data_folder, anime, found, tmp_path, season, is_film)
+        target_dir = _resolve_target_dir(cfg, data_folder, anime, found, tmp_path, season, is_film,
+                                         episode=episode_num, mapping=mapping)
+        target = map_episode(cfg, anime["url"], anime.get("folder_name"), season, episode_num, mapping)
+        if target.kind != "default":
+            log(f"[MAPPING] {ep_label} – Staffel-Zuordnung: {describe_rule(target.rule)}")
         log(f"[TMP] Zielpfad: {target_dir}")
 
         if ep_title is None:
@@ -523,8 +540,10 @@ def _download_episode(
                 ep_title = scraper.get_episode_title(episode_url) or ""
 
         final_path = move_tmp_to_final(
-            found, target_dir, season, episode_num, ep_title, lang,
+            found, target_dir, target.season, target.episode, ep_title, lang,
             film_naming_mode=film_naming_mode,
+            filename=(build_target_filename(target, ep_title, lang, found.suffix, film_naming_mode)
+                      if target.kind != "default" else None),
         )
 
         # TMP sofort nach dem Verschieben leeren – erst danach startet die

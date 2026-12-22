@@ -673,6 +673,40 @@
   </div>
 </div>
 
+<!-- ═══════════════════════ Staffel-Zuordnung-Modal ═══════════════════════ -->
+<div id="mapping-modal" class="modal" style="display:none;">
+  <div class="modal-overlay" onclick="closeMappingModal()"></div>
+  <div class="modal-content map-modal-content">
+    <div class="modal-header">
+      <h2>🗂 Staffel-Zuordnung – <span id="map-modal-title"></span></h2>
+      <button class="modal-close" onclick="closeMappingModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="lang-hint">
+        Für Serien, die auf der Seite anders aufgeteilt sind als bei IMDb/Jellyfin.
+        Beispiel Dragons: Staffel 3–8 der Seite sind Staffel 1–6 von „Auf zu neuen Ufern“ →
+        Regeln „Quell-Staffel 3 → Zielordner …Ufern…, Ziel-Staffel 1“ usw.
+        Einzelne Filme/Specials (Quell-Staffel 0) können in einen eigenen Ordner im Film-Pfad.
+        Intern (Stand, Fehlende-DE-Liste) bleibt die Nummerierung der Seite – nur die Ablage ändert sich.
+      </p>
+      <p class="lang-hint lang-hint-small" id="map-folder-info"></p>
+      <div id="map-rules" class="map-rules"></div>
+      <button class="btn btn-secondary btn-sm map-add-btn" onclick="addMappingRule()">＋ Regel hinzufügen</button>
+      <datalist id="map-folders-series"></datalist>
+      <datalist id="map-folders-films"></datalist>
+      <div id="map-errors"></div>
+      <div id="map-preview" class="map-preview" style="display:none;"></div>
+    </div>
+    <div class="modal-footer">
+      <span id="map-modal-msg" class="toast-msg" style="display:none;"></span>
+      <button class="btn btn-secondary" onclick="closeMappingModal()">Schließen</button>
+      <button class="btn btn-secondary" onclick="previewMapping()">Vorschau</button>
+      <button class="btn btn-warning" onclick="applyMapping()" title="Erst Probelauf, dann nach Bestätigung verschieben">Dateien umziehen</button>
+      <button class="btn btn-primary" id="map-save-btn" onclick="saveMapping()">Speichern</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══════════════════════ Einstellungen Tab ═══════════════════════ -->
 <div id="tab-settings" class="tab-content">
 

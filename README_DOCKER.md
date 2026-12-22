@@ -509,6 +509,20 @@ startet AniLoader einen Bibliotheks-Scan.
   „Alle fehlgeschlagenen erneut laden“. Grundlage ist eine Episoden-Tabelle in der Datenbank,
   die beim ersten Start einmalig aus den vorhandenen Dateien befüllt wird.
 
+### Staffel-Zuordnung
+
+Wenn die Seite Staffeln anders aufteilt als IMDb/Jellyfin (z. B. Dragons: Staffel 3–8 der Seite =
+„Auf zu neuen Ufern“ Staffel 1–6): Datenbank-Tab → **🗂 Staffel-Zuordnung**. Pro Regel: Quell-Staffel,
+optional Folge von/bis, Art (Serie/Film), Zielordner (Format `Name (Jahr) [imdbid-tt1234567]`),
+Ziel-Staffel und Versatz (Zielfolge = Quellfolge − von + 1 + Versatz). Einzelne Filme/Specials
+(Quell-Staffel 0, Art *Film*) landen als `<Film-Pfad>/<Ordner>/<Ordner>.mkv`.
+
+Intern (Stand, Fehlende-DE-Liste, Episoden-Tabelle) bleibt die Nummerierung der Seite; neue Folgen
+landen direkt am Ziel, der Check erkennt vorhandene Dateien am Ziel und am alten Ort. **Vorschau**
+zeigt Quelle → Ziel, **Dateien umziehen** verschiebt vorhandene Dateien (Probelauf, dann Bestätigung,
+nie überschreibend). API: `GET/PUT /anime/{id}/season-mapping`, `POST …/season-mapping/preview`,
+`POST …/season-mapping/apply?dry_run=true|false`.
+
 ### Datenbank-Sicherungen
 
 Vor jedem Datenbank-Update und einmal täglich legt AniLoader eine Sicherung in `data/backups/` an

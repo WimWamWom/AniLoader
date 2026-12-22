@@ -9,7 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse,
 )
@@ -19,6 +19,7 @@ from .. import database as db
 from .. import aniloader_version, aniworld_updater
 from .. import auth, automation, domains, downloader, jellyfin, scraper
 from .. import episodes as episodes_db
+from .. import season_mapping
 from ..config import (
     ACCOUNT_TOKEN_SETTINGS,
     DEFAULT_CONFIG,
@@ -31,6 +32,7 @@ from ..config import (
     mask_account_tokens,
     merge_account_tokens,
     get_data_folder,
+    get_download_path,
     get_film_naming_mode,
     load_config,
     save_config,
@@ -947,6 +949,101 @@ async def set_anime_languages(anime_id: int, request: Request):
     return {"status": "ok", "id": anime_id, "dry_run": dry_run, **result}
 
 
+# ──────────────────────── Staffel-Zuordnung pro Serie ────────────────────────
+
+
+def _list_folders(base: str, limit: int = 3000) -> list:
+    """Unterordner eines Basis-Pfads (für die Auswahl im Dialog), ohne versteckte."""
+    try:
+        names = [d.name for d in Path(base).iterdir() if d.is_dir() and not d.name.startswith((".", "_"))]
+    except OSError:
+        return []
+    return sorted(names, key=str.casefold)[:limit]
+
+
+def _mapping_error(status: int, message: str, errors: Optional[list] = None):
+    content = {"status": "error", "message": message}
+    if errors:
+        content["errors"] = errors
+    return JSONResponse(status_code=status, content=content)
+
+
+@router.get("/anime/{anime_id}/season-mapping")
+def get_season_mapping(anime_id: int):
+    """
+    Regeln der Staffel-Zuordnung einer Serie plus Ordnerauswahl für den Dialog.
+
+    folders.series: Ordner im Serien-Basis-Pfad, folders.films: im Film-Basis-Pfad.
+    """
+    cfg = load_config()
+    data_folder = get_data_folder(cfg)
+    anime = db.get_anime_by_id(data_folder, anime_id)
+    if not anime:
+        return _mapping_error(404, "Serie nicht gefunden")
+    series_base = get_download_path(cfg, anime["url"], False)
+    film_base = get_download_path(cfg, anime["url"], True)
+    return {
+        "status": "ok",
+        "id": anime_id,
+        "title": anime.get("title"),
+        "folder_name": anime.get("folder_name"),
+        "last_season": anime.get("last_season"),
+        "rules": season_mapping.get_rules(data_folder, anime_id),
+        "folders": {"series": _list_folders(series_base), "films": _list_folders(film_base)},
+        "paths": {"series": str(series_base), "films": str(film_base)},
+    }
+
+
+@router.put("/anime/{anime_id}/season-mapping")
+def put_season_mapping(anime_id: int, payload: dict = Body(default=None)):
+    """Ersetzt alle Regeln einer Serie. Body: {"rules": [{src_season, src_ep_from, …}, …]}."""
+    data_folder = _data_folder()
+    if not db.get_anime_by_id(data_folder, anime_id):
+        return _mapping_error(404, "Serie nicht gefunden")
+    rules, errors = season_mapping.validate_rules((payload or {}).get("rules"))
+    if errors:
+        return _mapping_error(400, "Zuordnung ungültig", errors)
+    saved = season_mapping.set_rules(data_folder, anime_id, rules)
+    log(f"[MAPPING] Staffel-Zuordnung für Serie {anime_id} gespeichert: {len(saved)} Regel(n)")
+    return {"status": "ok", "rules": saved}
+
+
+@router.post("/anime/{anime_id}/season-mapping/preview")
+def preview_season_mapping(anime_id: int, payload: dict = Body(default=None)):
+    """
+    Vorschau: jede bekannte Quellfolge → Ziel, und ob die Datei am Ziel oder noch
+    am alten Ort liegt. Body optional {"rules": […]} = ungespeicherte Regeln testen.
+    """
+    cfg = load_config()
+    data_folder = get_data_folder(cfg)
+    anime = db.get_anime_by_id(data_folder, anime_id)
+    if not anime:
+        return _mapping_error(404, "Serie nicht gefunden")
+    if payload and "rules" in payload:
+        rules, errors = season_mapping.validate_rules(payload.get("rules"))
+        if errors:
+            return _mapping_error(400, "Zuordnung ungültig", errors)
+    else:
+        rules = season_mapping.get_rules(data_folder, anime_id)
+    return {"status": "ok", "rules": rules, **season_mapping.preview(cfg, data_folder, anime, rules)}
+
+
+@router.post("/anime/{anime_id}/season-mapping/apply")
+def apply_season_mapping(anime_id: int, dry_run: bool = Query(True)):
+    """Verschiebt vorhandene Dateien vom alten Ort an das Ziel (gespeicherte Regeln)."""
+    cfg = load_config()
+    data_folder = get_data_folder(cfg)
+    anime = db.get_anime_by_id(data_folder, anime_id)
+    if not anime:
+        return _mapping_error(404, "Serie nicht gefunden")
+    if not dry_run and downloader.is_running():
+        return _mapping_error(409, "Download läuft – Dateien erst nach dem Stop umziehen")
+    rules = season_mapping.get_rules(data_folder, anime_id)
+    if not rules:
+        return _mapping_error(400, "Keine gespeicherte Staffel-Zuordnung")
+    return {"status": "ok", **season_mapping.apply(cfg, data_folder, anime, rules, dry_run=dry_run)}
+
+
 # ──────────────────────── Datei-Upload ────────────────────────
 
 
@@ -1483,7 +1580,8 @@ async def episode_counts(anime_id: int):
         return JSONResponse(status_code=404, content={"status": "error"})
 
     cfg = load_config()
-    counts = count_episodes_on_disk(cfg, anime["url"], anime.get("folder_name"))
+    counts = count_episodes_on_disk(cfg, anime["url"], anime.get("folder_name"),
+                                    mapping=season_mapping.get_rules(data_folder, anime_id))
     return counts
 
 
