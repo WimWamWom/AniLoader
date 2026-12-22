@@ -259,8 +259,16 @@ def test_validation_sanitizes_folder_name():
 def anime(tmp_path, lib):
     data = tmp_path / "data"
     db.init_db(str(data))
-    anime_id = db.add_anime(str(data), SLUG, "Dragons")
-    db.update_anime(str(data), anime_id, folder_name=MAIN)
+    # Direkt per SQL wie in test_episodes.py: db.add_anime braucht den Scraper
+    # (aniworld-Library), die in der CI bewusst nicht installiert ist.
+    conn = db._connect(str(data))
+    try:
+        anime_id = conn.execute(
+            "INSERT INTO anime (title, url, folder_name) VALUES (?, ?, ?)", ("Dragons", SLUG, MAIN)
+        ).lastrowid
+        conn.commit()
+    finally:
+        conn.close()
     return str(data), db.get_anime_by_id(str(data), anime_id)
 
 
@@ -319,7 +327,10 @@ def test_apply_never_overwrites(anime, lib):
 
 
 def test_api_validation_and_preview(anime, monkeypatch):
-    # Endpunkte direkt aufrufen (sync-Funktionen) – unabhängig von httpx/TestClient-Version
+    # Endpunkte direkt aufrufen (sync-Funktionen) – unabhängig von httpx/TestClient-Version.
+    # FastAPI und die aniworld-Library (routes → scraper) fehlen in der CI → dort überspringen.
+    pytest.importorskip("fastapi")
+    pytest.importorskip("aniworld")
     from app.api import routes
 
     data, row = anime
