@@ -1,13 +1,13 @@
 # Feste Versionen: Builds bleiben reproduzierbar. Dependabot (.github/dependabot.yml)
 # schlägt neue Versionen wöchentlich als Pull Request vor.
-fastapi==0.168.1
+fastapi==0.168.3
 jinja2==3.1.6
-uvicorn[standard]==0.57.0
+uvicorn[standard]==0.58.0
 pyyaml==6.0.5
 niquests==3.21.5
 beautifulsoup4==4.15.0
 lxml==6.2.1
-python-multipart==0.0.34
+python-multipart==0.0.37
 croniter==8.0.0
 patchright==1.64.4
 # Bewusst ohne feste Version: der Update-Knopf in der Web-UI aktualisiert aniworld
