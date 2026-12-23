@@ -576,7 +576,15 @@ Basiert auf dem [AniWorld-Downloader](https://github.com/phoenixthrush/AniWorld-
     Den Ordnernamen im Jellyfin-Format angeben: `Name (Jahr) [imdbid-tt1234567]`.
   - **Vorschau** zeigt je Folge Quelle → Ziel und ob die Datei schon am Ziel oder noch am alten
     Ort liegt. **Dateien umziehen** verschiebt vorhandene Dateien (erst Probelauf, dann Bestätigung;
-    nichts wird überschrieben, leere alte Season-Ordner werden entfernt).
+    nichts wird überschrieben).
+  - **Jellyfin-Begleitdateien** ziehen mit um und bekommen den neuen Namen: alles, was mit dem
+    Dateinamen der Folge beginnt (`<Name>.trickplay/`, `<Name>-thumb.jpg`, `<Name>.nfo`,
+    `<Name>.de.srt`, `metadata/<Name>.jpg` …); die Sub-Fassung zählt nicht dazu. Liegt am Ziel
+    schon eine gleichnamige Datei, bleibt die alte liegen und wird gemeldet.
+  - **Alter Season-Ordner:** bleiben darin nur Jellyfin-Staffeldateien (`season.nfo`, `folder.jpg`,
+    `poster.jpg` …, leere `metadata/`/`.trickplay`), wird er gelöscht; Staffelbilder wandern vorher
+    in den neuen Season-Ordner, wenn sie dort fehlen. Liegt noch eine Folge oder eine unbekannte
+    Datei darin, bleibt er stehen (Grund steht im Probelauf).
   - API: `GET/PUT /anime/{id}/season-mapping`, `POST /anime/{id}/season-mapping/preview`,
     `POST /anime/{id}/season-mapping/apply?dry_run=true|false`.
 

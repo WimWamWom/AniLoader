@@ -949,6 +949,10 @@ header .status-badge {
 .map-st-target .map-st { color: #3fb950; }
 .map-st-old .map-st { color: #d29922; }
 .map-conflict { color: #f85149; }
+.map-block { margin-top: 8px; font-size: 0.8em; }
+.map-companions { margin: 0 0 4px 16px; font-size: 0.95em; }
+.map-companions > summary { cursor: pointer; color: var(--text-muted); font-size: 0.74em; }
+.map-companion { padding-left: 12px; opacity: 85%; font-family: var(--font-mono, monospace); font-size: 0.95em; word-break: break-all; }
 
 .series-search-wrap {
   margin-bottom: 16px;

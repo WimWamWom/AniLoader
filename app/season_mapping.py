@@ -539,6 +539,76 @@ def _target_label(target) -> str:
     return f"{folder} / Season {target.season:02d} / S{target.season:02d}E{target.episode:03d}"
 
 
+# Jellyfin-Dateien auf Staffel-Ebene (keine Folge): dürfen mit dem alten Season-Ordner weg
+_RE_SEASON_LEVEL = re.compile(
+    r"(?i)^(season\.nfo|(folder|poster|banner|fanart|landscape|backdrop\d*|clearart|clearlogo|logo|thumb|"
+    r"season\d*(-poster|-banner|-landscape|-fanart)?)\.(jpe?g|png|webp|gif|tbn))$"
+)
+
+
+def _is_empty_tree(path: Path) -> bool:
+    """Ordner ohne eine einzige Datei (auch nicht in Unterordnern)."""
+    try:
+        return not any(p.is_file() for p in path.rglob("*"))
+    except OSError:
+        return False
+
+
+def _plan_old_dir(old_dir: Path, gone: set, target_dirs: set) -> Dict[str, Any]:
+    """
+    Was passiert mit einem alten Season-/Filme-Ordner, wenn ``gone`` (Pfade) weg sind?
+
+    Ergebnis: {"dir", "action": "remove"|"keep", "reason", "take": [(alt, neu)], "delete": [Pfad]}
+      * remove – nur noch Jellyfin-Staffeldateien, leere metadata/ bzw. leere .trickplay-Reste.
+        Staffelbilder/-nfo wandern ins Ziel, wenn alle Folgen in GENAU EINEN Ziel-Season-Ordner
+        gingen und sie dort fehlen; sonst werden sie mit dem Ordner gelöscht.
+      * keep – es liegt noch ein Video oder eine unbekannte Datei darin.
+    """
+    from .file_manager import VIDEO_EXTENSIONS
+
+    plan: Dict[str, Any] = {"dir": str(old_dir), "action": "keep", "reason": "", "take": [], "delete": []}
+    try:
+        entries = [e for e in old_dir.iterdir() if str(e) not in gone]
+    except OSError as e:
+        plan["reason"] = f"nicht lesbar: {e}"
+        return plan
+
+    single_target = next(iter(target_dirs)) if len(target_dirs) == 1 else None
+    if single_target is not None and not re.match(r"(?i)^season \d+$", single_target.name):
+        single_target = None  # z. B. eigener Filmordner – Staffelbilder passen dort nicht hin
+
+    unknown: List[str] = []
+    for e in entries:
+        if e.is_file():
+            if e.suffix.lower() in VIDEO_EXTENSIONS:
+                unknown.append(f"Video {e.name}")
+            elif _RE_SEASON_LEVEL.match(e.name):
+                dst = single_target / e.name if single_target is not None else None
+                if dst is not None and not dst.exists():
+                    plan["take"].append((e, dst))
+                else:
+                    plan["delete"].append(e)
+            else:
+                unknown.append(e.name)
+        elif e.is_dir():
+            if e.name.lower() == "metadata":
+                rest = [m for m in e.rglob("*") if m.is_file() and str(m) not in gone]
+                if all(_RE_SEASON_LEVEL.match(m.name) for m in rest):
+                    plan["delete"].append(e)
+                else:
+                    unknown.append(f"metadata/ ({len(rest)} Datei(en))")
+            elif e.name.lower().endswith(".trickplay") and _is_empty_tree(e):
+                plan["delete"].append(e)
+            else:
+                unknown.append(f"{e.name}/")
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (" …" if len(unknown) > 5 else "")
+        plan["reason"] = f"enthält noch: {shown}"
+    else:
+        plan["action"] = "remove"
+    return plan
+
+
 def apply(cfg: dict, data_folder: str, anime: Dict, rules: List[Dict], dry_run: bool = True) -> Dict[str, Any]:
     """
     Verschiebt vorhandene Dateien vom alten Ort an das Ziel der Zuordnung.
@@ -547,7 +617,12 @@ def apply(cfg: dict, data_folder: str, anime: Dict, rules: List[Dict], dry_run: 
       * nur Folgen mit Regel, deren alter Ort nicht selbst Ziel einer anderen Folge ist,
       * nie überschreiben: existiert die Zieldatei oder liegt am Ziel schon
         dieselbe Sprache, bleibt die alte Datei liegen (wird gemeldet),
-      * danach werden leere alte Season-/Filme-Ordner entfernt.
+      * Jellyfin-Begleitdateien (Trickplay, Vorschaubilder, nfo, Untertitel,
+        metadata/<stem>.*) ziehen mit und werden passend umbenannt; existiert
+        ihr Ziel schon, bleiben sie liegen (Konflikt),
+      * alte Season-/Filme-Ordner werden gelöscht, wenn nur noch
+        Jellyfin-Staffeldateien darin liegen (siehe _plan_old_dir), sonst
+        bleiben sie und der Grund wird gemeldet.
     """
     from . import episodes as episodes_db
     from . import file_manager as fm
@@ -556,8 +631,12 @@ def apply(cfg: dict, data_folder: str, anime: Dict, rules: List[Dict], dry_run: 
     url = anime["url"]
     folder = anime.get("folder_name")
     film_naming_mode = get_film_naming_mode(cfg)
-    result: Dict[str, Any] = {"dry_run": dry_run, "moved": [], "skipped": [], "errors": [], "removed_dirs": []}
-    touched_dirs: set = set()
+    result: Dict[str, Any] = {
+        "dry_run": dry_run, "moved": [], "skipped": [], "errors": [],
+        "companion_conflicts": [], "removed_dirs": [], "kept_dirs": [],
+    }
+    gone: set = set()                       # Pfade, die (geplant) den alten Ordner verlassen
+    targets_by_dir: Dict[Path, set] = {}    # alter Ordner → Ziel-Ordner
     prefix = "[MAPPING-PROBE]" if dry_run else "[MAPPING]"
 
     for row in preview(cfg, data_folder, anime, rules)["rows"]:
@@ -579,32 +658,72 @@ def apply(cfg: dict, data_folder: str, anime: Dict, rules: List[Dict], dry_run: 
                 result["skipped"].append({"from": str(src), "to": str(dst),
                                           "reason": "Am Ziel liegt diese Sprache bereits"})
                 continue
+
+            # Begleitdateien VOR dem Verschieben bestimmen (brauchen die Videostämme im alten Ordner)
+            companions = fm.companion_moves(src, dst)
+            planned = [{"from": str(c), "to": str(t)} for c, t in companions if not t.exists()]
+            conflicts = [{"from": str(c), "to": str(t)} for c, t in companions if t.exists()]
+            entry = {"from": str(src), "to": str(dst), "companions": planned}
+            targets_by_dir.setdefault(src.parent, set()).add(tdir)
+            result["companion_conflicts"].extend(conflicts)
+            present_langs.add(language)
+
             if dry_run:
-                result["moved"].append({"from": str(src), "to": str(dst)})
+                result["moved"].append(entry)
+                gone.add(str(src))
+                gone.update(c["from"] for c in planned)
                 continue
             try:
                 tdir.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(dst))
-                result["moved"].append({"from": str(src), "to": str(dst)})
-                present_langs.add(language)
-                touched_dirs.add(src.parent)
-                log(f"{prefix} {anime.get('title')}: {src.parent.name}/{src.name} → {tdir.name}/{dst.name}")
+                gone.add(str(src))
+                comp = fm.move_companions(src, dst, companions)
+                entry["companions"] = comp["moved"]
+                gone.update(c["from"] for c in comp["moved"])
+                result["errors"].extend(comp["errors"])
+                result["moved"].append(entry)
+                log(f"{prefix} {anime.get('title')}: {src.parent.name}/{src.name} → {tdir.name}/{dst.name}"
+                    + (f" (+{len(comp['moved'])} Begleitdatei(en))" if comp["moved"] else ""))
+                for c in comp["conflicts"]:
+                    log(f"[MAPPING-WARN] Begleitdatei bleibt liegen, Ziel existiert: {c['to']}")
                 episodes_db.record_present(data_folder, anime["id"], season, episode,
                                            language, row.get("url"), dst)
             except Exception as e:  # noqa: BLE001
+                present_langs.discard(language)
                 result["errors"].append(f"{src}: {e}")
                 log(f"[MAPPING-ERROR] {src} → {dst}: {e}")
 
-    for d in sorted(touched_dirs, key=lambda p: len(str(p)), reverse=True):
+    # Alte Season-/Filme-Ordner: löschen, wenn nur noch Jellyfin-Staffeldateien übrig sind
+    for old_dir in sorted(targets_by_dir, key=lambda p: str(p).lower()):
+        if not old_dir.is_dir() or not re.match(r"(?i)^(season \d+|filme)$", old_dir.name):
+            continue
+        plan = _plan_old_dir(old_dir, gone, targets_by_dir[old_dir])
+        info = {"dir": plan["dir"], "reason": plan["reason"],
+                "take": [{"from": str(a), "to": str(b)} for a, b in plan["take"]],
+                "delete": [str(p) for p in plan["delete"]]}
+        if plan["action"] != "remove":
+            result["kept_dirs"].append(info)
+            if not dry_run:
+                log(f"[MAPPING] Alter Ordner bleibt: {old_dir.parent.name}/{old_dir.name} – {plan['reason']}")
+            continue
+        if dry_run:
+            result["removed_dirs"].append(info)
+            continue
         try:
-            if d.is_dir() and re.match(r"(?i)^(season \d+|filme)$", d.name) and not any(d.iterdir()):
-                d.rmdir()
-                result["removed_dirs"].append(str(d))
-                log(f"[MAPPING] Leerer Ordner entfernt: {d.parent.name}/{d.name}")
-        except OSError as e:
-            result["errors"].append(f"{d}: {e}")
+            for a, b in plan["take"]:
+                b.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(a), str(b))
+            shutil.rmtree(old_dir)
+            result["removed_dirs"].append(info)
+            log(f"[MAPPING] Alter Ordner gelöscht: {old_dir.parent.name}/{old_dir.name}"
+                + (f" ({len(plan['take'])} Staffelbild(er) übernommen)" if plan["take"] else ""))
+        except Exception as e:  # noqa: BLE001
+            result["errors"].append(f"{old_dir}: {e}")
+            log(f"[MAPPING-ERROR] Ordner {old_dir} konnte nicht gelöscht werden: {e}")
 
     if not dry_run:
-        log(f"[MAPPING] {anime.get('title')}: {len(result['moved'])} Datei(en) umgezogen, "
-            f"{len(result['skipped'])} übersprungen, {len(result['errors'])} Fehler")
+        n_comp = sum(len(m.get("companions", [])) for m in result["moved"])
+        log(f"[MAPPING] {anime.get('title')}: {len(result['moved'])} Datei(en) umgezogen "
+            f"(+{n_comp} Begleitdatei(en)), {len(result['skipped'])} übersprungen, "
+            f"{len(result['removed_dirs'])} alte(r) Ordner gelöscht, {len(result['errors'])} Fehler")
     return result

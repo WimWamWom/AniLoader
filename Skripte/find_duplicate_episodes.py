@@ -49,8 +49,10 @@ from app.file_manager import (  # noqa: E402
     _episode_url_key,
     _file_episode_number,
     _file_title_part,
+    companion_moves,
     detect_file_language,
     get_language_suffix,
+    move_companions,
     read_episode_source_url,
 )
 
@@ -318,8 +320,16 @@ def main() -> int:
                 print("      ! Ziel existiert bereits, übersprungen")
                 continue
             try:
+                # Jellyfin-Begleitdateien (Trickplay, Bilder, nfo, Untertitel) mit umbenennen
+                companions = companion_moves(old, new)
                 old.rename(new)
                 print("      → umbenannt")
+                comp = move_companions(old, new, companions)
+                if comp["moved"]:
+                    print(f"      → {len(comp['moved'])} Begleitdatei(en) mit umbenannt")
+                for c in comp["conflicts"]:
+                    print(f"      ! Begleitdatei bleibt, Ziel existiert: {Path(c['to']).name}")
+                n_errors += len(comp["errors"])
             except OSError as e:
                 n_errors += 1
                 print(f"      ! Fehler: {e}")

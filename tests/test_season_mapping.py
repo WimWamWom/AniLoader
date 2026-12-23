@@ -1,5 +1,7 @@
 """Tests: Staffel-Zuordnung (Serienstream-Nummerierung → Jellyfin-Ablage)."""
 
+from pathlib import Path
+
 import pytest
 
 from app import database as db
@@ -358,3 +360,98 @@ def test_api_validation_and_preview(anime, monkeypatch):
     assert dry["status"] == "ok" and dry["dry_run"] is True
 
     assert routes.get_season_mapping(99999).status_code == 404
+
+
+# ── Jellyfin-Begleitdateien und alter Season-Ordner ──
+
+def _touch(path, text="x"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _jellyfin_episode(season_dir, stem):
+    """Folge mit allem, was Jellyfin daneben ablegt."""
+    _write(season_dir / f"{stem}.mkv")
+    _touch(season_dir / f"{stem}.trickplay" / "320 - 10x10" / "0.jpg")
+    _touch(season_dir / f"{stem}-thumb.jpg")
+    _touch(season_dir / f"{stem}.nfo")
+    _touch(season_dir / f"{stem}.de.srt")
+    _touch(season_dir / "metadata" / f"{stem}.jpg")
+
+
+def test_companion_files_exclude_other_language_version(tmp_path):
+    season = tmp_path / "Season 03"
+    _jellyfin_episode(season, "S03E001 - Titel")
+    _jellyfin_episode(season, "S03E001 - Titel [Sub]")
+    _jellyfin_episode(season, "S03E001 - Titel-Teil 2")  # längerer Stamm gewinnt
+    names = {p.relative_to(season).as_posix() for p in fm.companion_files(season / "S03E001 - Titel.mkv")}
+    assert names == {
+        "S03E001 - Titel.trickplay", "S03E001 - Titel-thumb.jpg", "S03E001 - Titel.nfo",
+        "S03E001 - Titel.de.srt", "metadata/S03E001 - Titel.jpg",
+    }
+    sub = {p.name for p in fm.companion_files(season / "S03E001 - Titel [Sub].mkv")}
+    assert "S03E001 - Titel [Sub]-thumb.jpg" in sub and "S03E001 - Titel-thumb.jpg" not in sub
+
+
+def test_apply_moves_companions_and_removes_old_season(anime, lib):
+    series, _films = lib
+    data, row = anime
+    rules = sm.set_rules(data, row["id"], _rules(DRAGONS))
+    old_season = series / MAIN / "Season 03"
+    _jellyfin_episode(old_season, "S03E001 - Ein neuer Anfang")
+    _jellyfin_episode(old_season, "S03E001 - Ein neuer Anfang [Sub]")
+    _touch(old_season / "season.nfo")
+    _touch(old_season / "folder.jpg")
+    target_season = series / UFER / "Season 01"
+    _touch(target_season / "season.nfo", "ziel")  # schon vorhanden → alte wird gelöscht
+
+    dry = sm.apply({}, data, row, rules, dry_run=True)
+    assert len(dry["moved"]) == 2
+    comp = {(Path(c["from"]).name, Path(c["to"]).name) for m in dry["moved"] for c in m["companions"]}
+    assert ("S03E001 - Ein neuer Anfang.trickplay", "S01E001 - Ein neuer Anfang.trickplay") in comp
+    assert ("S03E001 - Ein neuer Anfang [Sub]-thumb.jpg", "S01E001 - Ein neuer Anfang [Sub]-thumb.jpg") in comp
+    assert [d["dir"] for d in dry["removed_dirs"]] == [str(old_season)]
+    assert (old_season / "S03E001 - Ein neuer Anfang.nfo").exists()  # Probelauf ändert nichts
+
+    done = sm.apply({}, data, row, rules, dry_run=False)
+    assert done["errors"] == [] and not old_season.exists()
+    new = "S01E001 - Ein neuer Anfang"
+    assert (target_season / f"{new}.trickplay" / "320 - 10x10" / "0.jpg").exists()
+    for name in (f"{new}-thumb.jpg", f"{new}.nfo", f"{new}.de.srt", f"{new} [Sub].mkv",
+                 f"{new} [Sub]-thumb.jpg", "metadata/" + f"{new}.jpg", "folder.jpg"):
+        assert (target_season / name).exists(), name
+    assert (target_season / "season.nfo").read_text(encoding="utf-8") == "ziel"
+
+
+def test_companion_conflict_is_not_overwritten_and_old_dir_kept(anime, lib):
+    series, _films = lib
+    data, row = anime
+    rules = sm.set_rules(data, row["id"], _rules(DRAGONS))
+    old_season = series / MAIN / "Season 03"
+    _jellyfin_episode(old_season, "S03E001 - Titel")
+    _touch(old_season / "notizen.txt")
+    taken = _touch(series / UFER / "Season 01" / "S01E001 - Titel.nfo", "ziel")
+
+    dry = sm.apply({}, data, row, rules, dry_run=True)
+    assert [Path(c["to"]).name for c in dry["companion_conflicts"]] == ["S01E001 - Titel.nfo"]
+    assert dry["removed_dirs"] == [] and "notizen.txt" in dry["kept_dirs"][0]["reason"]
+
+    sm.apply({}, data, row, rules, dry_run=False)
+    assert taken.read_text(encoding="utf-8") == "ziel"
+    assert (old_season / "S03E001 - Titel.nfo").exists() and (old_season / "notizen.txt").exists()
+    assert not (old_season / "S03E001 - Titel.mkv").exists()
+
+
+def test_old_season_with_remaining_video_is_kept(anime, lib):
+    series, _films = lib
+    data, row = anime
+    rules = sm.set_rules(data, row["id"], _rules([{"src_season": 3, "src_ep_to": 1, "target_season": 1,
+                                                   "target_folder": UFER}]))
+    old_season = series / MAIN / "Season 03"
+    _write(old_season / "S03E001 - A.mkv")
+    _write(old_season / "S03E002 - B.mkv")  # nicht zugeordnet
+    _touch(old_season / "folder.jpg")
+    result = sm.apply({}, data, row, rules, dry_run=False)
+    assert len(result["moved"]) == 1 and old_season.is_dir()
+    assert "S03E002" in result["kept_dirs"][0]["reason"]

@@ -1752,19 +1752,37 @@ async function applyMapping() {
     if (dry.status === 'error') { box.style.display = 'none'; showMappingErrors(dry); return; }
     const moves = dry.moved || [];
     const skipped = dry.skipped || [];
+    const conflicts = dry.companion_conflicts || [];
+    const removedDirs = dry.removed_dirs || [];
+    const keptDirs = dry.kept_dirs || [];
+    const nComp = moves.reduce((n, m) => n + (m.companions || []).length, 0);
     const name = p => p.split(/[\\/]/).slice(-2).join('/');
+    const row = (from, to, cls = '') => `<div class="map-preview-row ${cls}">
+        <span class="map-src" title="${esc(from)}">${esc(name(from))}</span><span class="map-arrow">→</span>
+        <span class="map-dst" title="${esc(to)}">${esc(name(to))}</span></div>`;
+    const dirLabel = d => esc(name(d.dir));
     // eslint-disable-next-line no-unsanitized/property -- dynamische Werte laufen durch esc()
-    box.innerHTML = /* nosemgrep */ `<div class="map-summary">Probelauf: ${moves.length} Datei(en) würden verschoben,
-        ${skipped.length} übersprungen (am Ziel schon vorhanden).</div>
-      <div class="map-preview-list">${moves.map(m => `<div class="map-preview-row">
-        <span class="map-src" title="${esc(m.from)}">${esc(name(m.from))}</span><span class="map-arrow">→</span>
-        <span class="map-dst" title="${esc(m.to)}">${esc(name(m.to))}</span></div>`).join('')}</div>`;
+    box.innerHTML = /* nosemgrep */ `<div class="map-summary">Probelauf: ${moves.length} Datei(en) würden verschoben
+        (+${nComp} Begleitdatei(en) wie Trickplay, Bilder, nfo), ${skipped.length} übersprungen (am Ziel schon vorhanden).</div>
+      <div class="map-preview-list">${moves.map(m => row(m.from, m.to) + ((m.companions || []).length
+        ? `<details class="map-companions"><summary>+${m.companions.length} Begleitdatei(en)</summary>
+             ${m.companions.map(c => row(c.from, c.to, 'map-companion')).join('')}</details>` : '')).join('')}</div>
+      ${conflicts.length ? `<div class="map-conflict map-block">⚠ ${conflicts.length} Begleitdatei(en) bleiben liegen – Ziel existiert schon:
+         ${conflicts.map(c => `<div class="map-companion">${esc(name(c.to))}</div>`).join('')}</div>` : ''}
+      ${removedDirs.length ? `<div class="map-summary map-block">🗑 Alte Ordner werden gelöscht:
+         ${removedDirs.map(d => `<div class="map-companion">${dirLabel(d)}${d.take.length ? ` (${d.take.length} Staffelbild(er) wandern ins Ziel)` : ''}${d.delete.length ? ` – mit ${d.delete.length} Jellyfin-Staffeldatei(en)` : ''}</div>`).join('')}</div>` : ''}
+      ${keptDirs.length ? `<div class="map-summary map-block">📁 Alte Ordner bleiben:
+         ${keptDirs.map(d => `<div class="map-companion">${dirLabel(d)} – ${esc(d.reason)}</div>`).join('')}</div>` : ''}`;
     if (!moves.length) return;
-    if (!confirm(`${moves.length} Datei(en) jetzt an das Ziel verschieben?\n\nVorhandene Zieldateien werden nie überschrieben, leere alte Season-Ordner werden entfernt.`)) return;
+    const dirNote = removedDirs.length ? `\n${removedDirs.length} alte(r) Season-Ordner wird gelöscht (nur noch Jellyfin-Staffeldateien darin).` : '';
+    if (!confirm(`${moves.length} Datei(en) + ${nComp} Begleitdatei(en) jetzt an das Ziel verschieben?${dirNote}\n\nVorhandene Zieldateien werden nie überschrieben.`)) return;
 
     const res = await api(`/anime/${mapModalId}/season-mapping/apply?dry_run=false`, { method: 'POST' });
     if (res.status === 'error') { showMappingErrors(res); return; }
-    const parts = [`${(res.moved || []).length} Datei(en) umgezogen`];
+    const comp = (res.moved || []).reduce((n, m) => n + (m.companions || []).length, 0);
+    const parts = [`${(res.moved || []).length} Datei(en) umgezogen (+${comp} Begleitdateien)`];
+    if (res.removed_dirs?.length) parts.push(`${res.removed_dirs.length} alte(r) Ordner gelöscht`);
+    if (res.kept_dirs?.length) parts.push(`${res.kept_dirs.length} Ordner behalten`);
     if (res.skipped?.length) parts.push(`${res.skipped.length} übersprungen`);
     if (res.errors?.length) parts.push(`${res.errors.length} Fehler (siehe Logs)`);
     showMsg('#map-modal-msg', parts.join(' · '), res.errors?.length ? 'danger' : 'success');

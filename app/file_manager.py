@@ -978,6 +978,113 @@ def rename_episode_file(
         return None
 
 
+# ──────────────────────── Begleitdateien (Jellyfin) ────────────────────────
+#
+# Jellyfin legt neben einer Folge "<stem>.mkv" eigene Dateien ab:
+#   <stem>.trickplay/            Trickplay-Ordner (Medienpfad-Variante)
+#   <stem>-thumb.jpg, <stem>.jpg Vorschau-/Episodenbild
+#   <stem>.nfo                   Metadaten
+#   <stem>.de.srt, <stem>.mka    Untertitel/Audio
+#   metadata/<stem>.jpg          Episodenbild im Season-Ordner
+# Beim Umbenennen/Verschieben einer Folge müssen sie mit, sonst verwaisen sie.
+
+_COMPANION_SUBDIRS = ("metadata",)
+
+
+def _owner_stem(name: str, video_stems: Iterable[str]) -> Optional[str]:
+    """
+    Längster Videostamm, zu dem ein Eintrag gehört.
+
+    Gehört dazu: Name == Stamm oder Stamm gefolgt von "." bzw. "-".
+    "S01E001 - Titel [Sub]-thumb.jpg" gehört deshalb NICHT zu "S01E001 - Titel"
+    (danach folgt " ["), und bei "Titel" und "Titel-Teil 2" gewinnt der längere.
+    """
+    best = None
+    for stem in video_stems:
+        if name == stem or (name.startswith(stem) and name[len(stem):len(stem) + 1] in (".", "-")):
+            if best is None or len(stem) > len(best):
+                best = stem
+    return best
+
+
+def companion_files(video: Path) -> List[Path]:
+    """Begleitdateien/-ordner einer Videodatei (ohne die Videodatei selbst)."""
+    video = Path(video)
+    folder = video.parent
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return []
+    video_stems = [e.stem for e in entries if e.is_file() and e.suffix.lower() in VIDEO_EXTENSIONS]
+    if video.stem not in video_stems:
+        video_stems.append(video.stem)
+
+    found: List[Path] = []
+    for e in entries:
+        if e == video:
+            continue
+        if e.is_file() and e.suffix.lower() in VIDEO_EXTENSIONS:
+            continue  # eigene Folge/Sprachfassung
+        if _owner_stem(e.name, video_stems) == video.stem:
+            found.append(e)
+    for sub in _COMPANION_SUBDIRS:
+        sub_dir = folder / sub
+        if not sub_dir.is_dir():
+            continue
+        try:
+            for e in sub_dir.iterdir():
+                if _owner_stem(e.name, video_stems) == video.stem:
+                    found.append(e)
+        except OSError:
+            continue
+    return sorted(found, key=lambda p: str(p).lower())
+
+
+def companion_target(companion: Path, old_video: Path, new_video: Path) -> Path:
+    """Neuer Pfad einer Begleitdatei: neuer Videostamm + gleicher Rest, gleiche Unterordner-Lage."""
+    rest = companion.name[len(Path(old_video).stem):]
+    new_name = Path(new_video).stem + rest
+    if companion.parent != Path(old_video).parent:
+        # metadata/<stem>.jpg → <neuer Ordner>/metadata/<neuer stem>.jpg
+        return Path(new_video).parent / companion.parent.name / new_name
+    return Path(new_video).parent / new_name
+
+
+def companion_moves(old_video: Path, new_video: Path) -> List[tuple]:
+    """[(alt, neu)] aller Begleitdateien für das Umbenennen/Verschieben einer Folge."""
+    return [(c, companion_target(c, old_video, new_video)) for c in companion_files(old_video)]
+
+
+def move_companions(old_video: Path, new_video: Path, moves: Optional[List[tuple]] = None) -> dict:
+    """
+    Verschiebt Begleitdateien passend zur (bereits verschobenen) Videodatei.
+
+    moves: vorher mit companion_moves ermittelt (nötig, wenn das Video schon
+    weg ist – die Zuordnung braucht die Videostämme im alten Ordner).
+    Nie überschreiben: existiert das Ziel, bleibt die Datei liegen (Konflikt).
+    """
+    out: dict = {"moved": [], "conflicts": [], "errors": []}
+    for src, dst in (moves if moves is not None else companion_moves(old_video, new_video)):
+        if dst.exists():
+            out["conflicts"].append({"from": str(src), "to": str(dst)})
+            continue
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            out["moved"].append({"from": str(src), "to": str(dst)})
+        except Exception as e:  # noqa: BLE001
+            out["errors"].append(f"{src}: {e}")
+    # Leeren metadata/-Ordner am alten Ort aufräumen
+    for sub in _COMPANION_SUBDIRS:
+        d = Path(old_video).parent / sub
+        try:
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        except OSError:
+            pass
+    return out
+
+
 def get_free_space_gb(path: str) -> float:
     """Gibt den freien Speicherplatz in GB zurück."""
     try:

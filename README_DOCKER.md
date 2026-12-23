@@ -520,7 +520,9 @@ Ziel-Staffel und Versatz (Zielfolge = Quellfolge − von + 1 + Versatz). Einzeln
 Intern (Stand, Fehlende-DE-Liste, Episoden-Tabelle) bleibt die Nummerierung der Seite; neue Folgen
 landen direkt am Ziel, der Check erkennt vorhandene Dateien am Ziel und am alten Ort. **Vorschau**
 zeigt Quelle → Ziel, **Dateien umziehen** verschiebt vorhandene Dateien (Probelauf, dann Bestätigung,
-nie überschreibend). API: `GET/PUT /anime/{id}/season-mapping`, `POST …/season-mapping/preview`,
+nie überschreibend). Jellyfin-Begleitdateien der Folge (Trickplay, Thumbs, nfo, Untertitel,
+`metadata/`) ziehen mit und werden umbenannt; der alte Season-Ordner wird gelöscht, wenn darin nur
+noch Jellyfin-Staffeldateien liegen (fehlende Staffelbilder wandern ins Ziel). API: `GET/PUT /anime/{id}/season-mapping`, `POST …/season-mapping/preview`,
 `POST …/season-mapping/apply?dry_run=true|false`.
 
 ### Datenbank-Sicherungen
